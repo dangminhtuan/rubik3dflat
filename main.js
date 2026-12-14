@@ -1,11 +1,12 @@
 import './style.css';
 import confetti from 'canvas-confetti';
-import { RubikState, FACE_COLORS, FACE_NAMES } from './src/rubikState.js';
+import { RubikState, FACE_COLORS, FACE_NAMES, setColorPalette, getColorPalette } from './src/rubikState.js';
 import { Rubik3D } from './src/rubik3d.js';
 import { ConcentricMandala } from './src/concentricMandala.js';
 import { RadialDartboard } from './src/radialDartboard.js';
 import { FormulaTrainer, FORMULAS } from './src/trainer.js';
 import { CoachEngine } from './src/coachEngine.js';
+import { CubeInputModal } from './src/cubeInputModal.js';
 import { sound } from './src/sound.js';
 import { i18n } from './src/i18n.js';
 
@@ -40,11 +41,13 @@ class App {
     this.tabDartboard = document.getElementById('tab-dartboard');
     this.tabDual = document.getElementById('tab-dual');
     this.btnSwapDual = document.getElementById('btn-swap-dual');
+    this.btnDartboardAnim = document.getElementById('btn-dartboard-anim');
     this.isDualSwapped = (localStorage.getItem('rubik_pref_dual_swapped') === 'true');
     this.mandalaHint = document.getElementById('mandala-hint');
 
     this.timerEl = document.getElementById('timer-display');
     this.moveCountEl = document.getElementById('move-count');
+    this.btnInputCube = document.getElementById('btn-input-cube');
     this.scrambleBtn = document.getElementById('btn-scramble');
     this.statusBadge = document.getElementById('status-badge');
 
@@ -62,6 +65,8 @@ class App {
     this.chkMoveBar = document.getElementById('chk-move-bar');
     this.chkSound = document.getElementById('chk-sound');
     this.chkAutoSolve = document.getElementById('chk-auto-solve');
+    this.chkDartboardLiquid = document.getElementById('chk-dartboard-liquid');
+    this.chkRealPalette = document.getElementById('chk-real-palette');
     this.sliderAutoSpeed = document.getElementById('slider-auto-speed');
     this.speedValueBadge = document.getElementById('speed-value-badge');
     this.speedPresetBtns = document.querySelectorAll('.speed-preset-btn');
@@ -76,8 +81,13 @@ class App {
       moveBar: localStorage.getItem('rubik_pref_moveBar') !== 'false',
       sound: localStorage.getItem('rubik_pref_sound') !== 'false',
       autoSolve: localStorage.getItem('rubik_pref_autoSolve') === 'true', // Mặc định tắt (false)
+      dartboardAnim: localStorage.getItem('rubik_pref_dartboard_anim') || 'liquid', // 'liquid' | 'rotate'
+      colorPalette: localStorage.getItem('rubik_pref_color_palette') || 'cyber', // 'cyber' | 'real'
       autoSpeed: parseFloat(localStorage.getItem('rubik_pref_auto_speed')) || 1.0,
     };
+
+    // Áp dụng bảng màu sớm trước khi dựng 3D/2D/Gương
+    setColorPalette(this.prefs.colorPalette);
 
     // Controls học công thức
     this.formulaSelect = document.getElementById('formula-select');
@@ -160,7 +170,15 @@ class App {
     }
     if (this.chkAutoSolve) this.chkAutoSolve.checked = this.prefs.autoSolve;
 
-    // 6. Tốc độ tự động quay
+    // 6. Hiệu ứng hoạt họa Bản đồ Hướng Tâm ('liquid' | 'rotate')
+    this.syncDartboardAnimUI();
+
+    // 6b. Bảng màu Đời thực (WCA) vs Cyber
+    if (this.chkRealPalette) {
+      this.chkRealPalette.checked = (this.prefs.colorPalette === 'real');
+    }
+
+    // 7. Tốc độ tự động quay
     this.setAutoSpeed(this.prefs.autoSpeed || 1.0);
 
     localStorage.setItem('rubik_pref_rubik3d', this.prefs.rubik3D);
@@ -169,6 +187,8 @@ class App {
     localStorage.setItem('rubik_pref_moveBar', this.prefs.moveBar);
     localStorage.setItem('rubik_pref_sound', this.prefs.sound);
     localStorage.setItem('rubik_pref_autoSolve', this.prefs.autoSolve);
+    localStorage.setItem('rubik_pref_dartboard_anim', this.prefs.dartboardAnim || 'liquid');
+    localStorage.setItem('rubik_pref_color_palette', this.prefs.colorPalette || 'cyber');
     localStorage.setItem('rubik_pref_auto_speed', this.prefs.autoSpeed || 1.0);
   }
 
@@ -195,6 +215,14 @@ class App {
     // 4. Hệ thống gợi ý & học công thức
     this.trainer = new FormulaTrainer(this.rubik3D, this.mandala, (formula, stepIdx) => {
       this.updateFormulaUI(formula, stepIdx);
+    });
+
+    // 5. Cửa sổ Nhập Rubik ngoài đời thực
+    this.cubeInputModal = new CubeInputModal({
+      state: this.state,
+      onApplyFacelets: (faceletStr) => this.applyCustomCubeState({ type: 'facelets', faceletStr }),
+      onApplyMoves: (moves, fromSolved) => this.applyCustomCubeState({ type: 'moves', moves, fromSolved }),
+      onPaletteChange: (mode) => this.setPaletteMode(mode),
     });
 
     // Khởi tạo đa ngôn ngữ i18n
@@ -239,6 +267,10 @@ class App {
     if (this.dartboardContainer) {
       this.dartboardContainer.setAttribute('data-view-label', `🎯 ${i18n.t('tab_dartboard')}`);
     }
+    this.syncDartboardAnimUI();
+    if (this.cubeInputModal) {
+      this.cubeInputModal.refreshTranslations();
+    }
     if (this.rubik3D && this.rubik3D.updateMirrorChip) {
       this.rubik3D.updateMirrorChip();
     }
@@ -281,6 +313,14 @@ class App {
         if (!this.langPopover.contains(e.target) && e.target !== this.btnLangToggle && !this.btnLangToggle.contains(e.target)) {
           this.langPopover.style.display = 'none';
         }
+      });
+    }
+
+    if (this.btnInputCube) {
+      this.btnInputCube.addEventListener('click', () => {
+        if (this.langPopover) this.langPopover.style.display = 'none';
+        if (this.displayPopover) this.displayPopover.style.display = 'none';
+        if (this.cubeInputModal) this.cubeInputModal.open();
       });
     }
 
@@ -357,6 +397,17 @@ class App {
       this.chkAutoSolve.addEventListener('change', (e) => {
         this.prefs.autoSolve = e.target.checked;
         this.applyPreferences();
+      });
+    }
+    if (this.chkDartboardLiquid) {
+      this.chkDartboardLiquid.addEventListener('change', (e) => {
+        this.prefs.dartboardAnim = e.target.checked ? 'liquid' : 'rotate';
+        this.applyPreferences();
+      });
+    }
+    if (this.chkRealPalette) {
+      this.chkRealPalette.addEventListener('change', (e) => {
+        this.setPaletteMode(e.target.checked ? 'real' : 'cyber');
       });
     }
     if (this.sliderAutoSpeed) {
@@ -490,6 +541,12 @@ class App {
         this.toggleDualSwap();
       });
     }
+    if (this.btnDartboardAnim) {
+      this.btnDartboardAnim.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.toggleDartboardAnim(true);
+      });
+    }
 
     // Sự kiện chuyển đổi giữa 2 chế độ thanh đáy: Gia Sư AI vs Thư Viện Mẫu
     if (this.tabModeCoach && this.tabModeFormula) {
@@ -561,6 +618,7 @@ class App {
 
   setupKeybindings() {
     window.addEventListener('keydown', (e) => {
+      if (this.cubeInputModal && this.cubeInputModal.isOpen) return;
       // Bỏ qua nếu đang gõ trong input/select
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
 
@@ -731,12 +789,44 @@ class App {
     this.showToast(msg);
   }
 
+  syncDartboardAnimUI() {
+    const mode = this.prefs && this.prefs.dartboardAnim === 'rotate' ? 'rotate' : 'liquid';
+    const isLiquid = mode === 'liquid';
+    if (this.dartboard) {
+      this.dartboard.setAnimationMode(mode);
+    }
+    if (this.chkDartboardLiquid) {
+      this.chkDartboardLiquid.checked = isLiquid;
+    }
+    if (this.btnDartboardAnim) {
+      this.btnDartboardAnim.textContent = isLiquid ? '💧' : '🔄';
+      this.btnDartboardAnim.classList.toggle('liquid-active', isLiquid);
+      const titleKey = isLiquid ? 'btn_dartboard_anim_liquid_title' : 'btn_dartboard_anim_rotate_title';
+      this.btnDartboardAnim.setAttribute('data-i18n-title', titleKey);
+      this.btnDartboardAnim.title = i18n.t(titleKey);
+    }
+  }
+
+  toggleDartboardAnim(showToastMsg = true) {
+    if (!this.prefs) this.prefs = {};
+    const nextMode = (this.prefs.dartboardAnim === 'liquid') ? 'rotate' : 'liquid';
+    this.prefs.dartboardAnim = nextMode;
+    this.applyPreferences();
+    if (showToastMsg) {
+      const msgKey = nextMode === 'liquid' ? 'toast_dartboard_liquid' : 'toast_dartboard_rotate';
+      this.showToast(i18n.t(msgKey));
+    }
+  }
+
   set2DViewMode(mode) {
     this.current2DMode = mode;
     if (this.tabMandala) this.tabMandala.classList.toggle('active', mode === 'mandala');
     if (this.tabDartboard) this.tabDartboard.classList.toggle('active', mode === 'dartboard');
     if (this.tabDual) this.tabDual.classList.toggle('active', mode === 'dual');
     if (this.btnSwapDual) this.btnSwapDual.style.display = (mode === 'dual') ? 'inline-flex' : 'none';
+    if (this.btnDartboardAnim) {
+      this.btnDartboardAnim.style.display = (mode === 'dartboard' || mode === 'dual') ? 'inline-flex' : 'none';
+    }
 
     if (mode === 'dual') {
       if (this.mandalaViewportsWrapper) {
@@ -864,6 +954,83 @@ class App {
 
     this.statusBadge.innerHTML = '🟢 <span class="btn-lbl">' + i18n.t('status_solved') + '</span>';
     this.statusBadge.className = 'badge-tag';
+  }
+
+  /** Switch color palette ('real' | 'cyber') across 3D, mirrors, and both 2D maps immediately. */
+  setPaletteMode(mode) {
+    const next = setColorPalette(mode);
+    if (!this.prefs) this.prefs = {};
+    this.prefs.colorPalette = next;
+    localStorage.setItem('rubik_pref_color_palette', next);
+    if (this.chkRealPalette) {
+      this.chkRealPalette.checked = (next === 'real');
+    }
+    if (this.rubik3D) {
+      this.rubik3D.syncFromState();
+    }
+    if (this.mandala) {
+      this.mandala.initCanvas();
+      this.mandala.update();
+    }
+    if (this.dartboard) {
+      this.dartboard.initCanvas();
+      this.dartboard.update();
+    }
+    if (this.cubeInputModal) {
+      this.cubeInputModal.syncPaletteButtons();
+    }
+  }
+
+  /** Apply a user-entered real cube state (via painted facelets or move notation) and launch Coach mode. */
+  applyCustomCubeState(payload) {
+    this.stopTimer();
+    this.resetTimerDisplay();
+    this.moveCount = 0;
+    if (this.moveCountEl) this.moveCountEl.textContent = '0';
+    this.isAutoSolving = false;
+    this.isStageSolving = false;
+    this.isScrambling = false;
+    if (this.trainer) this.trainer.stop();
+    this.coachUndoStack = [];
+    this.lastCoachStage = 0;
+    this.currentCoachMoves = [];
+    if (this.btnCoachUndo) this.btnCoachUndo.disabled = true;
+    if (this.btnCoachAuto) {
+      this.btnCoachAuto.innerHTML = '⚡ <span class="btn-lbl">' + i18n.t('btn_auto_solve') + '</span>';
+      this.btnCoachAuto.classList.add('primary');
+    }
+
+    if (payload.type === 'facelets') {
+      const res = this.state.loadFromString(payload.faceletStr);
+      if (!res || !res.valid) return;
+    } else if (payload.type === 'moves') {
+      this.state.loadFromMoves(payload.moves, payload.fromSolved);
+    }
+
+    const solved = this.state.isSolved();
+    this.isScrambled = !solved;
+
+    if (this.tabModeCoach) {
+      this.tabModeCoach.click();
+    }
+    if (this.rubik3D) {
+      this.rubik3D.animationSpeed = this.savedNormalSpeed || 300;
+      this.rubik3D.syncFromState();
+    }
+    this.updateAllViews();
+    this.updateCoachUI();
+
+    if (this.statusBadge) {
+      if (solved) {
+        this.statusBadge.innerHTML = '🟢 <span class="btn-lbl">' + i18n.t('status_solved') + '</span>';
+        this.statusBadge.className = 'badge-tag';
+      } else {
+        this.statusBadge.innerHTML = '⏳ <span class="btn-lbl">' + i18n.t('status_solving') + '</span>';
+        this.statusBadge.className = 'badge-tag badge-warning';
+      }
+    }
+
+    this.showToast(i18n.t('toast_custom_cube_loaded'));
   }
 
   startTimer() {

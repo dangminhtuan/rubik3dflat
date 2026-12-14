@@ -15,6 +15,7 @@ export class Rubik3D {
     this.animationQueue = [];
     this.isAnimating = false;
     this.animationSpeed = 160; // ms mỗi lượt xoay
+    this._syncVersion = 0;
 
     this.customView = null;
     this.loadSavedView();
@@ -81,18 +82,24 @@ export class Rubik3D {
       metalness: 0.1
     });
 
+    const faces = this.state?.faces || {};
+    const colorOf = (faceKey, idx) => {
+      const code = faces[faceKey]?.[idx] || faceKey;
+      return FACE_COLORS[code] || FACE_COLORS[faceKey];
+    };
+
     for (let x = -1; x <= 1; x++) {
       for (let y = -1; y <= 1; y++) {
         for (let z = -1; z <= 1; z++) {
           // 6 vật liệu cho 6 mặt của mỗi khối con
           // Thứ tự Three.js Box: +X (R), -X (L), +Y (U), -Y (D), +Z (F), -Z (B)
           const materials = [
-            x === 1 ? this.createStickerMaterial(FACE_COLORS.R) : blackMat,
-            x === -1 ? this.createStickerMaterial(FACE_COLORS.L) : blackMat,
-            y === 1 ? this.createStickerMaterial(FACE_COLORS.U) : blackMat,
-            y === -1 ? this.createStickerMaterial(FACE_COLORS.D) : blackMat,
-            z === 1 ? this.createStickerMaterial(FACE_COLORS.F) : blackMat,
-            z === -1 ? this.createStickerMaterial(FACE_COLORS.B) : blackMat,
+            x === 1 ? this.createStickerMaterial(colorOf('R', (1 - y) * 3 + (1 - z))) : blackMat,
+            x === -1 ? this.createStickerMaterial(colorOf('L', (1 - y) * 3 + (z + 1))) : blackMat,
+            y === 1 ? this.createStickerMaterial(colorOf('U', (z + 1) * 3 + (x + 1))) : blackMat,
+            y === -1 ? this.createStickerMaterial(colorOf('D', (1 - z) * 3 + (x + 1))) : blackMat,
+            z === 1 ? this.createStickerMaterial(colorOf('F', (1 - y) * 3 + (x + 1))) : blackMat,
+            z === -1 ? this.createStickerMaterial(colorOf('B', (1 - y) * 3 + (1 - x))) : blackMat,
           ];
 
           const cubie = new THREE.Mesh(geometry, materials);
@@ -120,6 +127,7 @@ export class Rubik3D {
   createMirrors() {
     this.mirrorTiles = { U: [], D: [], F: [], B: [], L: [], R: [] };
     this.mirrorPanels = { U: null, D: null, F: null, B: null, L: null, R: null };
+    this.mirrorBorders = {};
     this._lastActiveFaces = '';
     const mirrorGroup = new THREE.Group();
     this.scene.add(mirrorGroup);
@@ -154,6 +162,7 @@ export class Rubik3D {
         transparent: true,
         opacity: 1.0,
       });
+      this.mirrorBorders[faceKey] = borderMat;
       const border = new THREE.LineSegments(borderGeo, borderMat);
       panel.add(border);
 
@@ -194,16 +203,16 @@ export class Rubik3D {
       { x: 0.2, y: 0.6, z: -D },
       { x: -0.06, y: 0, z: 0 },
       'B',
-      0x22c55e
+      FACE_COLORS.B
     );
 
-    // 2. Gương Mặt Trước (F - Cyan): Phản chiếu mặt F khi nhìn từ phía sau
+    // 2. Gương Mặt Trước (F - Cyan / Xanh Lá): Phản chiếu mặt F khi nhìn từ phía sau
     createMirrorPanel(
       'Mặt Trước (F)',
       { x: 0.2, y: 0.6, z: D },
       { x: 0.06, y: Math.PI, z: 0 },
       'F',
-      0x06b6d4
+      FACE_COLORS.F
     );
 
     // 3. Gương Mặt Trái (L - Đỏ/Magenta): Phản chiếu mặt L khi nhìn từ bên phải
@@ -212,16 +221,16 @@ export class Rubik3D {
       { x: -D, y: 0.6, z: 0.2 },
       { x: 0, y: Math.PI / 2 + 0.06, z: 0 },
       'L',
-      0xe11d48
+      FACE_COLORS.L
     );
 
-    // 4. Gương Mặt Phải (R - Xanh Dương): Phản chiếu mặt R khi nhìn từ bên trái
+    // 4. Gương Mặt Phải (R - Xanh Dương / Cam): Phản chiếu mặt R khi nhìn từ bên trái
     createMirrorPanel(
       'Mặt Phải (R)',
       { x: D, y: 0.6, z: 0.2 },
       { x: 0, y: -Math.PI / 2 - 0.06, z: 0 },
       'R',
-      0x2563eb
+      FACE_COLORS.R
     );
 
     // 5. Gương Mặt Dưới (D - Trắng): Phản chiếu mặt đáy D khi nhìn từ trên xuống
@@ -230,7 +239,7 @@ export class Rubik3D {
       { x: 0.2, y: -D, z: 0.2 },
       { x: -Math.PI / 2 + 0.06, y: 0, z: 0 },
       'D',
-      0xffffff
+      FACE_COLORS.D
     );
 
     // 6. Gương Mặt Trên (U - Vàng): Phản chiếu mặt trên U khi nhìn từ dưới lên
@@ -239,7 +248,7 @@ export class Rubik3D {
       { x: 0.2, y: D, z: 0.2 },
       { x: Math.PI / 2 - 0.06, y: 0, z: 0 },
       'U',
-      0xfacc15
+      FACE_COLORS.U
     );
 
     this.updateDynamicMirrors();
@@ -323,6 +332,9 @@ export class Rubik3D {
   // Cập nhật màu trên 6 tấm gương phản chiếu
   updateMirrors() {
     for (const faceKey of ['U', 'D', 'F', 'B', 'L', 'R']) {
+      if (this.mirrorBorders && this.mirrorBorders[faceKey]) {
+        this.mirrorBorders[faceKey].color.set(FACE_COLORS[faceKey]);
+      }
       const faceState = this.state.faces[faceKey];
       const tiles = this.mirrorTiles[faceKey];
       if (!tiles || !faceState) continue;
@@ -747,8 +759,13 @@ export class Rubik3D {
 
     const startTime = performance.now();
     const duration = this.animationSpeed;
+    const animVersion = this._syncVersion;
 
     const animateRotation = (now) => {
+      if (animVersion !== this._syncVersion) {
+        this.scene.remove(pivot);
+        return;
+      }
       const elapsed = now - startTime;
       const progress = Math.min(1, elapsed / duration);
       // Easing mượt
@@ -790,6 +807,15 @@ export class Rubik3D {
     };
 
     requestAnimationFrame(animateRotation);
+  }
+
+  // Đồng bộ lại toàn bộ khối 3D và gương từ state hiện tại (dùng khi nhập thế cờ thật hoặc đổi bảng màu)
+  syncFromState() {
+    this._syncVersion++;
+    this.animationQueue = [];
+    this.isAnimating = false;
+    this.resetCube();
+    this.updateMirrorChip();
   }
 
   // Khôi phục lại khối nguyên bản

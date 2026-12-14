@@ -162,6 +162,21 @@
                 <span class="option-desc" data-i18n="opt_auto_solve_desc">Hiện nút máy tự xoay giải 6 mặt (Mặc định ẩn)</span>
               </div>
             </label>
+            <label class="popover-option">
+              <input type="checkbox" id="chk-dartboard-liquid" checked>
+              <div class="option-info">
+                <span class="option-title" data-i18n="opt_dartboard_liquid_title">💧 Hiệu ứng Nước chảy (Hướng Tâm)</span>
+                <span class="option-desc" data-i18n="opt_dartboard_liquid_desc">Bật: Nước màu chảy giữa các ngăn | Tắt: Xoay khối cổ điển</span>
+                <span class="option-tip" data-i18n="opt_dartboard_liquid_tip">💡 Mẹo nhanh: Bấm nút 💧/🔄 trên thanh bản đồ để đổi tức thì!</span>
+              </div>
+            </label>
+            <label class="popover-option">
+              <input type="checkbox" id="chk-real-palette">
+              <div class="option-info">
+                <span class="option-title" data-i18n="opt_real_palette_title">🎨 Bảng màu Rubik Đời thực (WCA)</span>
+                <span class="option-desc" data-i18n="opt_real_palette_desc">Bật: Vàng–Trắng–Lá–Dương–Đỏ–Cam | Tắt: Cyber Neon (Cyan)</span>
+              </div>
+            </label>
             <!-- Điều chỉnh tốc độ quay tự động -->
             <div class="popover-speed-control">
               <div class="speed-control-header">
@@ -187,6 +202,7 @@
           </div>
         </div>
       </div>
+      <button id="btn-input-cube" class="btn-header btn-input-cube" data-i18n-title="btn_input_cube_title" title="Nhập trạng thái Rubik ngoài đời thực để tập giải">✏️ <span class="btn-lbl" data-i18n="btn_input_cube">Nhập</span></button>
       <button id="btn-scramble" class="btn-header btn-scramble" data-i18n-title="btn_scramble_title" title="Xáo trộn ngẫu nhiên Rubik">🔀 <span class="btn-lbl" data-i18n="btn_scramble">Xáo Trộn</span></button>
     </div>
   </header>
@@ -264,6 +280,7 @@
             <button id="tab-dartboard" class="tab-btn" data-i18n-title="tab_dartboard_title" title="Bản đồ Tròn Hướng Tâm (Bia Bắn 54 Ô)">🎯 <span class="btn-lbl" data-i18n="tab_dartboard">HƯỚNG TÂM</span></button>
             <button id="tab-dual" class="tab-btn" data-i18n-title="tab_dual_title" title="Hiển thị song song cả 2 bản đồ 2D">⚖️ <span class="btn-lbl" data-i18n="tab_dual">SONG SONG</span></button>
             <button id="btn-swap-dual" class="tab-btn btn-swap-dual" style="display: none;" data-i18n-title="btn_swap_dual_title" title="Hoán đổi thứ tự 2 bản đồ (Swap)">⇅</button>
+            <button id="btn-dartboard-anim" class="tab-btn btn-dartboard-anim" style="display: none;" data-i18n-title="btn_dartboard_anim_liquid_title" title="Hiệu ứng Hướng Tâm: Nước chảy (Bấm để đổi sang Xoay cổ điển)">💧</button>
           </div>
           <div class="section-header-actions">
             <button id="btn-reset-rubik-alt" class="btn-action btn-reset-special btn-reset-rubik-alt" data-i18n-title="reset_rubik_title" title="Khôi phục Rubik về nguyên bản 6 mặt">🧊 <span class="btn-lbl" data-i18n="reset_rubik">RESET RUBIK</span></button>
@@ -326,6 +343,199 @@
       </div>
     </section>
   </main>
+
+  <!-- Modal Nhập Trạng Thái Rubik Ngoài Đời Thực -->
+  <div id="cube-input-modal" class="cube-modal-backdrop" style="display: none;">
+    <div class="cube-modal-card" role="dialog" aria-modal="true" aria-labelledby="cube-modal-title">
+      <div class="cube-modal-header">
+        <div class="cube-modal-title-group">
+          <h2 id="cube-modal-title" class="cube-modal-title" data-i18n="modal_input_title">✏️ Nhập Rubik Ngoài Đời Thực</h2>
+          <div class="cube-modal-tabs">
+            <button type="button" id="btn-input-tab-paint" class="modal-tab-btn active" data-i18n="modal_tab_paint">🎨 Tô 6 Mặt</button>
+            <button type="button" id="btn-input-tab-notation" class="modal-tab-btn" data-i18n="modal_tab_notation">⌨️ Dán Chuỗi</button>
+            <button type="button" id="btn-input-tab-json" class="modal-tab-btn" data-i18n="modal_tab_json">🤖 AI JSON</button>
+          </div>
+        </div>
+        <button type="button" id="btn-close-cube-input" class="btn-close-popover" title="Đóng">✕</button>
+      </div>
+
+      <!-- TAB 1: TÔ MÀU 6 MẶT -->
+      <div id="cube-input-paint-tab" class="cube-modal-body">
+        <!-- Thanh tùy chọn Bảng màu & Chế độ nhập -->
+        <div class="cube-input-toolbar">
+          <div class="toolbar-group">
+            <span class="toolbar-lbl" data-i18n="modal_palette_label">Bảng màu:</span>
+            <button type="button" id="btn-modal-palette-real" class="mini-pill-btn" data-i18n="modal_palette_real">🎨 Đời thực (Cam)</button>
+            <button type="button" id="btn-modal-palette-cyber" class="mini-pill-btn" data-i18n="modal_palette_cyber">💎 Cyber (Cyan)</button>
+          </div>
+          <div class="toolbar-group">
+            <span class="toolbar-lbl" data-i18n="modal_mode_label">Kiểu nhập:</span>
+            <button type="button" id="btn-input-mode-auto" class="mini-pill-btn active" data-i18n="modal_mode_auto">⚡ Tự nhảy ô</button>
+            <button type="button" id="btn-input-mode-brush" class="mini-pill-btn" data-i18n="modal_mode_brush">🖌️ Tô cọ</button>
+          </div>
+        </div>
+
+        <!-- Gợi ý chuyển sang màu Đời thực nếu đang ở Cyber -->
+        <div id="modal-palette-hint" class="modal-palette-hint" style="display: none;">
+          <span data-i18n="modal_cyber_hint">💡 Đang dùng màu Cyber (Cyan thay Cam). Nhập Rubik ngoài đời nên bật bảng màu Đời thực:</span>
+          <button type="button" id="btn-switch-real-quick" class="mini-pill-btn active" data-i18n="modal_switch_real_btn">Đổi sang Đời thực</button>
+        </div>
+
+        <!-- Chỉ dẫn cách cầm khối Rubik trên tay -->
+        <div id="modal-orientation-guide" class="modal-orientation-guide"></div>
+
+        <!-- Lưới sơ đồ chữ thập 6 mặt (54 ô, khóa 6 ô tâm) -->
+        <div id="cube-input-net" class="cube-input-net"></div>
+
+        <!-- 6 Nút chọn màu lớn thân thiện ngón cái (Phím 1-6) -->
+        <div id="cube-input-palette" class="cube-input-palette"></div>
+
+        <!-- Thanh báo lỗi/hợp lệ thời gian thực -->
+        <div id="cube-input-validation" class="cube-input-validation status-warn"></div>
+
+        <!-- Hàng nút hành động -->
+        <div class="cube-modal-footer">
+          <div class="footer-left-actions">
+            <button type="button" id="btn-cube-input-undo" class="btn-action btn-undo" disabled data-i18n-title="modal_btn_undo_title" title="Hoàn tác thao tác tô màu vừa rồi (Ctrl+Z)">↩️ <span data-i18n="modal_btn_undo">Hoàn tác</span></button>
+            <button type="button" id="btn-cube-input-clear" class="btn-action" data-i18n="modal_btn_clear">🧹 Xóa trống</button>
+            <button type="button" id="btn-cube-input-current" class="btn-action" data-i18n="modal_btn_current">📥 Khối hiện tại</button>
+            <button type="button" id="btn-cube-input-solved" class="btn-action" data-i18n="modal_btn_solved">🧊 Nguyên bản</button>
+          </div>
+          <button type="button" id="btn-apply-cube-input" class="btn-action primary btn-apply-cube" disabled data-i18n="modal_btn_apply">🚀 Bắt Đầu Tập Giải</button>
+        </div>
+      </div>
+
+      <!-- TAB 2: DÁN CHUỖI KÝ HIỆU -->
+      <div id="cube-input-notation-tab" class="cube-modal-body" style="display: none;">
+        <p class="notation-help-text" data-i18n="modal_notation_help">Nhập hoặc dán chuỗi công thức xoay (hỗ trợ U, D, L, R, F, B kèm ', 2). Ví dụ: R U2 F' D L2 B'</p>
+        <textarea id="input-move-notation" class="notation-textarea" rows="3" placeholder="R U R' U' F2 D L' ..."></textarea>
+
+        <div class="notation-presets">
+          <span class="toolbar-lbl" data-i18n="modal_presets_label">Mẫu nhanh:</span>
+          <button type="button" class="mini-pill-btn notation-preset-btn" data-moves="R U R' U'">Sexy Move</button>
+          <button type="button" class="mini-pill-btn notation-preset-btn" data-moves="U2 D2 R2 L2 F2 B2">Checkerboard</button>
+          <button type="button" class="mini-pill-btn notation-preset-btn" data-moves="U R2 F B R B2 R U2 L B2 R U' D' R2 F R' L B2 U2 F2">Superflip</button>
+          <button type="button" class="mini-pill-btn notation-preset-btn" data-preset="random20" data-i18n="modal_preset_random">🎲 Ngẫu nhiên 20 nước</button>
+        </div>
+
+        <label class="popover-option notation-from-solved">
+          <input type="checkbox" id="chk-notation-from-solved" checked>
+          <div class="option-info">
+            <span class="option-title" data-i18n="modal_notation_from_solved_title">Bắt đầu từ khối Nguyên bản trước khi chạy chuỗi</span>
+            <span class="option-desc" data-i18n="modal_notation_from_solved_desc">Tắt đi nếu muốn xoay tiếp từ trạng thái hiện tại của app</span>
+          </div>
+        </label>
+
+        <div id="notation-validation-msg" class="cube-input-validation status-warn"></div>
+
+        <div class="cube-modal-footer">
+          <span></span>
+          <button type="button" id="btn-apply-notation" class="btn-action primary btn-apply-cube" disabled data-i18n="modal_btn_apply_notation">🚀 Dựng Thế Cờ & Tập Giải</button>
+        </div>
+      </div>
+
+      <!-- TAB 3: IMPORT TỪ VISION AI (JSON + 2 HÌNH MẪU GÓC CHỤP) -->
+      <div id="cube-input-json-tab" class="cube-modal-body" style="display: none;">
+        <!-- 2 Hình mẫu góc chụp chuẩn 3D -->
+        <div class="ai-photo-guide">
+          <div class="ai-photo-cards-row">
+            <div class="ai-photo-card">
+              <div class="ai-photo-card-title" data-i18n="modal_json_photo1_title">📸 Ảnh 1: Vàng · Lá · Cam</div>
+              <svg viewBox="0 0 120 112" class="ai-photo-svg" aria-hidden="true">
+                <!-- Mặt trên U (Vàng) -->
+                <polygon points="60,14 96.4,35 60,56 23.6,35" fill="#FDE047" stroke="#090d16" stroke-width="2" stroke-linejoin="round"/>
+                <!-- Mặt trái F (Xanh Lá) -->
+                <polygon points="23.6,35 60,56 60,98 23.6,77" fill="#22C55E" stroke="#090d16" stroke-width="2" stroke-linejoin="round"/>
+                <!-- Mặt phải R (Cam) -->
+                <polygon points="60,56 96.4,35 96.4,77 60,98" fill="#FF8C00" stroke="#090d16" stroke-width="2" stroke-linejoin="round"/>
+                <!-- Lưới 3x3 trên U -->
+                <g stroke="#090d16" stroke-width="1.35">
+                  <line x1="47.9" y1="21" x2="84.3" y2="42"/>
+                  <line x1="35.7" y1="28" x2="72.1" y2="49"/>
+                  <line x1="72.1" y1="21" x2="35.7" y2="42"/>
+                  <line x1="84.3" y1="28" x2="47.9" y2="49"/>
+                  <!-- Lưới 3x3 trên F -->
+                  <line x1="35.7" y1="42" x2="35.7" y2="84"/>
+                  <line x1="47.9" y1="49" x2="47.9" y2="91"/>
+                  <line x1="23.6" y1="49" x2="60" y2="70"/>
+                  <line x1="23.6" y1="63" x2="60" y2="84"/>
+                  <!-- Lưới 3x3 trên R -->
+                  <line x1="72.1" y1="49" x2="72.1" y2="91"/>
+                  <line x1="84.3" y1="42" x2="84.3" y2="84"/>
+                  <line x1="60" y1="70" x2="96.4" y2="49"/>
+                  <line x1="60" y1="84" x2="96.4" y2="63"/>
+                </g>
+                <!-- Nhãn 3 ô tâm -->
+                <text x="60" y="39" text-anchor="middle" font-size="9.5" font-weight="900" fill="#0f172a">U</text>
+                <text x="41.8" y="70" text-anchor="middle" font-size="9.5" font-weight="900" fill="#ffffff">F</text>
+                <text x="78.2" y="70" text-anchor="middle" font-size="9.5" font-weight="900" fill="#0f172a">R</text>
+              </svg>
+            </div>
+
+            <div class="ai-photo-arrow" data-i18n="modal_json_flip_label">↻ Lật<br>ngược</div>
+
+            <div class="ai-photo-card">
+              <div class="ai-photo-card-title" data-i18n="modal_json_photo2_title">📸 Ảnh 2: Trắng · Đỏ · Dương</div>
+              <svg viewBox="0 0 120 112" class="ai-photo-svg" aria-hidden="true">
+                <!-- Mặt trên ảnh 2 = D (Trắng) -->
+                <polygon points="60,14 96.4,35 60,56 23.6,35" fill="#FFFFFF" stroke="#090d16" stroke-width="2" stroke-linejoin="round"/>
+                <!-- Mặt trái ảnh 2 = L (Đỏ) -->
+                <polygon points="23.6,35 60,56 60,98 23.6,77" fill="#C8102E" stroke="#090d16" stroke-width="2" stroke-linejoin="round"/>
+                <!-- Mặt phải ảnh 2 = B (Xanh Dương) -->
+                <polygon points="60,56 96.4,35 96.4,77 60,98" fill="#2563EB" stroke="#090d16" stroke-width="2" stroke-linejoin="round"/>
+                <!-- Lưới 3x3 -->
+                <g stroke="#090d16" stroke-width="1.35">
+                  <line x1="47.9" y1="21" x2="84.3" y2="42"/>
+                  <line x1="35.7" y1="28" x2="72.1" y2="49"/>
+                  <line x1="72.1" y1="21" x2="35.7" y2="42"/>
+                  <line x1="84.3" y1="28" x2="47.9" y2="49"/>
+                  <line x1="35.7" y1="42" x2="35.7" y2="84"/>
+                  <line x1="47.9" y1="49" x2="47.9" y2="91"/>
+                  <line x1="23.6" y1="49" x2="60" y2="70"/>
+                  <line x1="23.6" y1="63" x2="60" y2="84"/>
+                  <line x1="72.1" y1="49" x2="72.1" y2="91"/>
+                  <line x1="84.3" y1="42" x2="84.3" y2="84"/>
+                  <line x1="60" y1="70" x2="96.4" y2="49"/>
+                  <line x1="60" y1="84" x2="96.4" y2="63"/>
+                </g>
+                <!-- Nhãn 3 ô tâm -->
+                <text x="60" y="39" text-anchor="middle" font-size="9.5" font-weight="900" fill="#0f172a">D</text>
+                <text x="41.8" y="70" text-anchor="middle" font-size="9.5" font-weight="900" fill="#ffffff">L</text>
+                <text x="78.2" y="70" text-anchor="middle" font-size="9.5" font-weight="900" fill="#ffffff">B</text>
+              </svg>
+            </div>
+          </div>
+          <div class="ai-photo-caption" data-i18n="modal_json_guide_caption">Đặt Rubik khớp đúng 3 ô tâm như hình mẫu, chụp 2 ảnh gửi cho AI bất kỳ (Gemini, ChatGPT, Claude...) kèm Prompt dưới đây.</div>
+        </div>
+
+        <!-- Nút Copy Prompt 1-chạm & Xem trước -->
+        <div class="ai-prompt-bar">
+          <button type="button" id="btn-copy-ai-prompt" class="btn-action primary btn-copy-prompt" data-i18n="modal_json_copy_prompt">📋 Copy Prompt Chuẩn cho AI</button>
+          <details class="ai-prompt-preview">
+            <summary data-i18n="modal_json_view_prompt">Xem trước Prompt</summary>
+            <pre id="ai-prompt-preview-text" class="ai-prompt-code"></pre>
+          </details>
+        </div>
+
+        <!-- Ô dán JSON từ AI -->
+        <div class="json-input-header">
+          <span class="toolbar-lbl" data-i18n="modal_json_paste_label">Dán câu trả lời của AI (tự lọc JSON):</span>
+          <div class="toolbar-group">
+            <button type="button" id="btn-paste-cube-json" class="mini-pill-btn" data-i18n="modal_json_paste_btn">📋 Dán</button>
+            <button type="button" id="btn-clear-cube-json" class="mini-pill-btn" data-i18n="modal_json_clear_btn">🧹 Xóa</button>
+          </div>
+        </div>
+        <textarea id="input-cube-json" class="notation-textarea json-textarea" rows="5" placeholder='{"photo1":{"top":["YOY","GYG","WYW"],...}}'></textarea>
+
+        <div id="json-validation-msg" class="cube-input-validation status-warn"></div>
+
+        <div class="cube-modal-footer">
+          <button type="button" id="btn-json-to-paint" class="btn-action" disabled data-i18n="modal_json_to_paint">🎨 Mở trên lưới 6 mặt</button>
+          <button type="button" id="btn-apply-json" class="btn-action primary btn-apply-cube" disabled data-i18n="modal_json_apply">🚀 Nạp & Tập Giải Ngay</button>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <script type="module" src="./main.js"></script>
 </body>

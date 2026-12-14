@@ -6,6 +6,65 @@
 
 import { FACE_COLORS } from './rubikState.js';
 import { i18n } from './i18n.js';
+import { ringLayout, ringTargets, ringFrame } from './liquidMath.js';
+
+const FACE_SIG_ORDER = ['U', 'R', 'F', 'D', 'L', 'B'];
+
+// Bảng hoán vị 4-chu kỳ chuẩn WCA (đã kiểm chứng khớp 100% cubejs cho mọi phép xoay)
+const MOVE_CYCLES = {
+  U: [['U0', 'U2', 'U8', 'U6'], ['U1', 'U5', 'U7', 'U3'], ['B0', 'R0', 'F0', 'L0'], ['B1', 'R1', 'F1', 'L1'], ['B2', 'R2', 'F2', 'L2']],
+  D: [['D0', 'D2', 'D8', 'D6'], ['D1', 'D5', 'D7', 'D3'], ['F6', 'R6', 'B6', 'L6'], ['F7', 'R7', 'B7', 'L7'], ['F8', 'R8', 'B8', 'L8']],
+  F: [['F0', 'F2', 'F8', 'F6'], ['F1', 'F5', 'F7', 'F3'], ['U6', 'R0', 'D2', 'L8'], ['U7', 'R3', 'D1', 'L5'], ['U8', 'R6', 'D0', 'L2']],
+  B: [['B0', 'B2', 'B8', 'B6'], ['B1', 'B5', 'B7', 'B3'], ['U2', 'L0', 'D6', 'R8'], ['U1', 'L3', 'D7', 'R5'], ['U0', 'L6', 'D8', 'R2']],
+  R: [['R0', 'R2', 'R8', 'R6'], ['R1', 'R5', 'R7', 'R3'], ['F2', 'U2', 'B6', 'D2'], ['F5', 'U5', 'B3', 'D5'], ['F8', 'U8', 'B0', 'D8']],
+  L: [['L0', 'L2', 'L8', 'L6'], ['L1', 'L5', 'L7', 'L3'], ['U0', 'F0', 'D0', 'B8'], ['U3', 'F3', 'D3', 'B5'], ['U6', 'F6', 'D6', 'B2']],
+};
+
+/**
+ * Các vòng "bể thông nhau" của từng phép xoay: thứ tự ô dọc theo vòng (ô liền kề trong vòng).
+ * Mỗi vòng 12 ô = dải viền quanh mặt (3 ô mỗi bên), mỗi vòng 8 ô = viền của chính mặt xoay.
+ * Bước dịch của vòng được suy ra từ MOVE_CYCLES (đã kiểm chứng khớp cubejs).
+ */
+const MOVE_RINGS = {
+  U: [
+    ['B2', 'B1', 'B0', 'R2', 'R1', 'R0', 'F2', 'F1', 'F0', 'L2', 'L1', 'L0'],
+    ['U1', 'U2', 'U5', 'U8', 'U7', 'U6', 'U3', 'U0'],
+  ],
+  D: [
+    ['B8', 'B7', 'B6', 'R8', 'R7', 'R6', 'F8', 'F7', 'F6', 'L8', 'L7', 'L6'],
+    ['D0', 'D1', 'D2', 'D5', 'D8', 'D7', 'D6', 'D3'],
+  ],
+  F: [
+    ['U6', 'U7', 'U8', 'R0', 'R3', 'R6', 'D2', 'D1', 'D0', 'L8', 'L5', 'L2'],
+    ['F0', 'F1', 'F2', 'F5', 'F8', 'F7', 'F6', 'F3'],
+  ],
+  B: [
+    ['U2', 'U1', 'U0', 'L0', 'L3', 'L6', 'D6', 'D7', 'D8', 'R8', 'R5', 'R2'],
+    ['B0', 'B1', 'B2', 'B5', 'B8', 'B7', 'B6', 'B3'],
+  ],
+  R: [
+    ['F2', 'F5', 'F8', 'U2', 'U5', 'U8', 'B6', 'B3', 'B0', 'D2', 'D5', 'D8'],
+    ['R0', 'R1', 'R2', 'R5', 'R8', 'R7', 'R6', 'R3'],
+  ],
+  L: [
+    ['U0', 'U3', 'U6', 'F0', 'F3', 'F6', 'D0', 'D3', 'D6', 'B8', 'B5', 'B2'],
+    ['L0', 'L1', 'L2', 'L5', 'L8', 'L7', 'L6', 'L3'],
+  ],
+};
+
+/** Blend a 6-digit hex color toward white for glossy liquid meniscus crests. */
+function blendHexWithWhite(hex, amount = 0.55) {
+  if (!hex || typeof hex !== 'string' || !hex.startsWith('#') || hex.length !== 7) {
+    return '#ffffff';
+  }
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  const nr = Math.min(255, Math.round(r + (255 - r) * amount));
+  const ng = Math.min(255, Math.round(g + (255 - g) * amount));
+  const nb = Math.min(255, Math.round(b + (255 - b) * amount));
+  return `#${nr.toString(16).padStart(2, '0')}${ng.toString(16).padStart(2, '0')}${nb.toString(16).padStart(2, '0')}`;
+}
 
 export class RadialDartboard {
   constructor(containerId, rubikState, onMoveRequest) {
@@ -13,6 +72,12 @@ export class RadialDartboard {
     this.state = rubikState;
     this.onMoveRequest = onMoveRequest;
     this.lastClickTime = 0;
+    this.animationMode = 'liquid';
+    this._animSeq = 0;
+    this.liquidRunning = false;
+    this._liquidHold = false;
+    this._liquidTargetSig = null;
+    this._ringCache = {};
 
     this.initCanvas();
     this.update();
@@ -23,7 +88,18 @@ export class RadialDartboard {
     });
   }
 
+  /** Switch Dartboard animation mode between 'liquid' and 'rotate'. */
+  setAnimationMode(mode) {
+    this.animationMode = (mode === 'rotate') ? 'rotate' : 'liquid';
+  }
+
   initCanvas() {
+    this._ringCache = {};
+    if (this.currentAnim) {
+      cancelAnimationFrame(this.currentAnim);
+      this.currentAnim = null;
+    }
+    this.liquidRunning = false;
     this.container.innerHTML = '';
 
     this.svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -31,7 +107,7 @@ export class RadialDartboard {
     this.svg.setAttribute('class', 'w-full h-full select-none');
     this.container.appendChild(this.svg);
 
-    // Filter neon glow
+    // Filter neon glow & liquid stream glow
     const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
     defs.innerHTML = `
       <filter id="dartboard-glow" x="-30%" y="-30%" width="160%" height="160%">
@@ -41,8 +117,19 @@ export class RadialDartboard {
           <feMergeNode in="SourceGraphic" />
         </feMerge>
       </filter>
+      <filter id="dartboard-liquid-glow" x="-30%" y="-30%" width="160%" height="160%">
+        <feGaussianBlur stdDeviation="2.2" result="blur" />
+        <feMerge>
+          <feMergeNode in="blur" />
+          <feMergeNode in="SourceGraphic" />
+        </feMerge>
+      </filter>
     `;
     this.svg.appendChild(defs);
+
+    this.animDefs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
+    this.animDefs.setAttribute('id', 'dartboard-anim-defs');
+    this.svg.appendChild(this.animDefs);
 
     // Nền ngoài cùng: Chạm vào đây là xoay thuận mặt D (do tâm D ẩn ở ngoài)
     this.bgHitZone = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
@@ -63,12 +150,22 @@ export class RadialDartboard {
     this.mainGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
     this.svg.appendChild(this.mainGroup);
 
+    // Lớp chứa mực nước dâng/rút nằm dưới các đường vách ngăn cố định
+    this.liquidFillGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    this.liquidFillGroup.setAttribute('class', 'pointer-events-none');
+    this.svg.appendChild(this.liquidFillGroup);
+
+    // Lớp đường nan, vòng tròn vách ngăn & bullseye tâm mặt (luôn nổi trên mặt nước)
+    this.overlayGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    this.overlayGroup.setAttribute('class', 'pointer-events-none');
+    this.svg.appendChild(this.overlayGroup);
+
     // Nhóm hiệu ứng phát sáng viền neon
     this.highlightGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
     this.highlightGroup.setAttribute('class', 'pointer-events-none');
     this.svg.appendChild(this.highlightGroup);
 
-    // Nhóm hoạt họa xoay 60fps mượt mà
+    // Nhóm hoạt họa xoay 60fps hoặc dòng chảy nối giữa các ngăn
     this.animGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
     this.animGroup.setAttribute('class', 'pointer-events-none');
     this.svg.appendChild(this.animGroup);
@@ -129,6 +226,37 @@ export class RadialDartboard {
       R: []
     };
 
+    this.cellMeta = {
+      U: [],
+      D: [],
+      F: [],
+      B: [],
+      L: [],
+      R: []
+    };
+
+    if (this.overlayGroup) {
+      this.overlayGroup.innerHTML = '';
+    }
+
+    const createSectorMeta = (rIn, rOut, startDeg, endDeg, pathD) => {
+      const midR = (rIn + rOut) / 2;
+      const midDeg = (startDeg + endDeg) / 2;
+      const rad = (midDeg - 90) * (Math.PI / 180);
+      return {
+        cx: cx + midR * Math.cos(rad),
+        cy: cy + midR * Math.sin(rad),
+        rIn,
+        rOut,
+        startDeg,
+        endDeg,
+        midR,
+        midDeg,
+        pathD,
+        isCircle: false
+      };
+    };
+
     // 1. TẠO MẶT U (TRUNG TÂM)
     // 1.1. Ô tâm U (index 4)
     const centerU = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
@@ -148,6 +276,17 @@ export class RadialDartboard {
     });
     this.mainGroup.appendChild(centerU);
     this.cellElements.U[4] = centerU;
+    this.cellMeta.U[4] = {
+      cx,
+      cy,
+      rIn: 0,
+      rOut: R0,
+      midR: 0,
+      midDeg: 0,
+      startDeg: 0,
+      endDeg: 360,
+      isCircle: true
+    };
 
     // 1.2. Vành 8 ô của mặt U (Đồng quy 100% với các nan của 4 mặt bên và các đường chéo)
     // 4 cạnh: rộng 30 độ (khớp với nan giữa của 4 mặt bên)
@@ -180,6 +319,7 @@ export class RadialDartboard {
       });
       this.mainGroup.appendChild(path);
       this.cellElements.U[sec.idx] = path;
+      this.cellMeta.U[sec.idx] = createSectorMeta(R0, R1, sec.start, sec.end, d);
     });
 
     // 2. TẠO 4 MẶT BÊN (B, R, F, L)
@@ -239,6 +379,7 @@ export class RadialDartboard {
 
           this.mainGroup.appendChild(path);
           this.cellElements[sf.faceKey][stickerIdx] = path;
+          this.cellMeta[sf.faceKey][stickerIdx] = createSectorMeta(ring.rIn, ring.rOut, sliceStart, sliceEnd, d);
 
           // Nếu là ô tâm (isCenter), thêm biểu tượng bullseye mini tinh tế bên trong để nhận diện trực quan mà KHÔNG làm vỡ nét viền
           if (isCenter) {
@@ -256,7 +397,7 @@ export class RadialDartboard {
             bullseye.setAttribute('stroke-width', '1.8');
             bullseye.setAttribute('opacity', '0.9');
             bullseye.setAttribute('class', 'pointer-events-none');
-            this.mainGroup.appendChild(bullseye);
+            this.overlayGroup.appendChild(bullseye);
           }
         }
       });
@@ -295,12 +436,10 @@ export class RadialDartboard {
 
       this.mainGroup.appendChild(path);
       this.cellElements.D[sec.idx] = path;
+      this.cellMeta.D[sec.idx] = createSectorMeta(R4, R5, sec.start, sec.end, d);
     });
 
     // 4. CÁC ĐƯỜNG NAN THẲNG TẮP ĐỒNG QUY TỪ TÂM RA NGOÀI (POINTER-EVENTS-NONE)
-    const overlayGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-    overlayGroup.setAttribute('class', 'pointer-events-none');
-
     // 4.1. 4 đường chéo chính phân định 4 góc phần tư (-45°, 45°, 135°, 225°)
     // Chạy thẳng tắp từ R0 ra tận R5
     [-45, 45, 135, 225].forEach(deg => {
@@ -313,7 +452,7 @@ export class RadialDartboard {
       line.setAttribute('stroke', '#ffffff');
       line.setAttribute('stroke-width', '2.2');
       line.setAttribute('opacity', '0.75');
-      overlayGroup.appendChild(line);
+      this.overlayGroup.appendChild(line);
     });
 
     // 4.2. 8 tia nan quạt phân chia 3 cột của 4 mặt bên
@@ -327,7 +466,7 @@ export class RadialDartboard {
       line.setAttribute('y2', (cy + R5 * Math.sin(rad)).toFixed(2));
       line.setAttribute('stroke', '#090d16');
       line.setAttribute('stroke-width', '1.6');
-      overlayGroup.appendChild(line);
+      this.overlayGroup.appendChild(line);
     });
 
     // 4.3. Các vòng tròn phân tầng đồng tâm hoàn hảo (R0, R1, R4, R5)
@@ -340,15 +479,15 @@ export class RadialDartboard {
       circle.setAttribute('stroke', idx === 1 || idx === 2 ? '#ffffff' : '#090d16');
       circle.setAttribute('stroke-width', idx === 1 || idx === 2 ? '2.2' : '1.6');
       circle.setAttribute('opacity', idx === 1 || idx === 2 ? '0.75' : '1.0');
-      overlayGroup.appendChild(circle);
+      this.overlayGroup.appendChild(circle);
     });
-
-    this.mainGroup.appendChild(overlayGroup);
   }
 
-  // Cập nhật màu 54 ô sticker đồng bộ thời gian thực
-  update() {
-    // Dọn dẹp hoạt họa đang chạy nếu có để đảm bảo trạng thái sạch sẽ
+  // Hủy mọi hoạt họa đang chạy (cả Xoay cổ điển lẫn Nước chảy)
+  cancelCurrentAnimation() {
+    this.liquidRunning = false;
+    this._liquidHold = false;
+    this._liquidTargetSig = null;
     if (this.currentAnim) {
       cancelAnimationFrame(this.currentAnim);
       this.currentAnim = null;
@@ -362,7 +501,31 @@ export class RadialDartboard {
     if (this.animGroup) {
       this.animGroup.innerHTML = '';
     }
+    if (this.liquidFillGroup) {
+      this.liquidFillGroup.innerHTML = '';
+    }
+    if (this.animDefs) {
+      this.animDefs.innerHTML = '';
+    }
+  }
 
+  // Cập nhật màu 54 ô sticker đồng bộ thời gian thực
+  update() {
+    // Nếu nước đang chảy và mô hình đã chốt đúng trạng thái đích thì để dòng nước chảy nốt (không cắt ngang)
+    if (this.liquidRunning && this._liquidTargetSig && this._liquidTargetSig === this._faceSig()) {
+      this._paintStaticCells();
+      if (this._liquidHold) this.cancelCurrentAnimation();
+      return;
+    }
+    this.cancelCurrentAnimation();
+    this._paintStaticCells();
+  }
+
+  _faceSig() {
+    return FACE_SIG_ORDER.map((f) => (this.state.faces[f] || []).join('')).join('');
+  }
+
+  _paintStaticCells() {
     if (!this.cellElements) return;
 
     for (const [faceKey, elements] of Object.entries(this.cellElements)) {
@@ -600,23 +763,375 @@ export class RadialDartboard {
     }
   }
 
+  // ===== NƯỚC CHẢY: MÔ HÌNH BỂ THÔNG NHAU =====
+  // Hai ô có chung vách ngăn (kề nhau) trên bản đồ?
+  _cellsAdjacent(a, b) {
+    if (!a || !b || a.isCircle || b.isCircle) return false;
+    const norm = (d) => ((d % 360) + 360) % 360;
+    const a0 = norm(a.startDeg);
+    const la = a.endDeg - a.startDeg;
+    const b0 = norm(b.startDeg);
+    const lb = b.endDeg - b.startDeg;
+    let overlap = false;
+    let touch = false;
+    for (const sh of [-360, 0, 360]) {
+      const o = Math.min(a0 + la, b0 + sh + lb) - Math.max(a0, b0 + sh);
+      if (o > 1) overlap = true;
+      if (Math.abs(o) <= 0.6) touch = true;
+    }
+    const sameRing = Math.abs(a.rIn - b.rIn) < 1 && Math.abs(a.rOut - b.rOut) < 1;
+    const radialTouch = Math.abs(a.rOut - b.rIn) < 1 || Math.abs(b.rOut - a.rIn) < 1;
+    if (sameRing) return touch && !overlap;
+    if (radialTouch) return overlap;
+    return false;
+  }
+
+  // Các điểm mẫu trên đường viền của một ô (để tính độ dài dải gradient dọc chiều chảy)
+  _cellOutlinePoints(m) {
+    const pts = [];
+    const degs = [m.startDeg, (m.startDeg + m.endDeg) / 2, m.endDeg];
+    [m.rIn, m.rOut].forEach((r) => {
+      degs.forEach((dg) => {
+        const rad = (dg - 90) * (Math.PI / 180);
+        pts.push([270 + r * Math.cos(rad), 270 + r * Math.sin(rad)]);
+      });
+    });
+    return pts;
+  }
+
+  // Đường ống cong nối 2 ô không kề nhau (bể thông nhau qua ống dẫn)
+  _pipePath(a, b) {
+    const dx = b.cx - a.cx;
+    const dy = b.cy - a.cy;
+    const dist = Math.hypot(dx, dy) || 1;
+    const mx = (a.cx + b.cx) / 2;
+    const my = (a.cy + b.cy) / 2;
+    let nx = -dy / dist;
+    let ny = dx / dist;
+    if (nx * (mx - 270) + ny * (my - 270) < 0) {
+      nx = -nx;
+      ny = -ny;
+    }
+    const bow = Math.min(46, dist * 0.24);
+    return `M ${a.cx.toFixed(2)} ${a.cy.toFixed(2)} Q ${(mx + nx * bow).toFixed(2)} ${(my + ny * bow).toFixed(2)} ${b.cx.toFixed(2)} ${b.cy.toFixed(2)}`;
+  }
+
+  // Dựng (và cache) cấu trúc các vòng bể thông nhau của một mặt xoay
+  _getRings(face) {
+    if (!this._ringCache) this._ringCache = {};
+    if (this._ringCache[face]) return this._ringCache[face];
+
+    const cycles = MOVE_CYCLES[face];
+    const defs = MOVE_RINGS[face];
+    if (!cycles || !defs || !this.cellMeta) return null;
+
+    const unit = (ax, ay, bx, by) => {
+      const dx = bx - ax;
+      const dy = by - ay;
+      const l = Math.hypot(dx, dy) || 1;
+      return [dx / l, dy / l];
+    };
+
+    const rings = defs.map((keys) => {
+      const N = keys.length;
+      const cells = keys.map((k) => ({
+        key: k,
+        face: k[0],
+        idx: Number(k[1]),
+        meta: this.cellMeta[k[0]] && this.cellMeta[k[0]][Number(k[1])]
+      }));
+      if (cells.some((c) => !c.meta)) return null;
+
+      // Bước dịch cơ bản (theo số ô) của vòng, suy ra từ chu trình hoán vị đã kiểm chứng
+      const cyc = cycles.find((c) => c.includes(keys[0]));
+      if (!cyc) return null;
+      const nextKey = cyc[(cyc.indexOf(keys[0]) + 1) % 4];
+      let s1 = keys.indexOf(nextKey);
+      if (s1 < 0) return null;
+      if (s1 > N / 2) s1 -= N;
+
+      // Thể tích mỗi bể = diện tích ô
+      const vols = cells.map((c) => {
+        const m = c.meta;
+        return 0.5 * (m.rOut * m.rOut - m.rIn * m.rIn) * ((m.endDeg - m.startDeg) * Math.PI / 180);
+      });
+      const { X, T } = ringLayout(vols);
+
+      const adjNext = cells.map((c, i) => this._cellsAdjacent(c.meta, cells[(i + 1) % N].meta));
+
+      // Hướng dòng chảy cục bộ trong từng ô + đoạn gradient phủ hết ô theo hướng đó
+      cells.forEach((c, i) => {
+        const prev = cells[(i - 1 + N) % N];
+        const next = cells[(i + 1) % N];
+        const hasPrev = adjNext[(i - 1 + N) % N];
+        const hasNext = adjNext[i];
+        let dx = 0;
+        let dy = 0;
+        if (hasPrev) {
+          const u = unit(prev.meta.cx, prev.meta.cy, c.meta.cx, c.meta.cy);
+          dx += u[0];
+          dy += u[1];
+        }
+        if (hasNext) {
+          const u = unit(c.meta.cx, c.meta.cy, next.meta.cx, next.meta.cy);
+          dx += u[0];
+          dy += u[1];
+        }
+        let l = Math.hypot(dx, dy);
+        if (l < 0.25) {
+          let u;
+          if (hasNext) u = unit(c.meta.cx, c.meta.cy, next.meta.cx, next.meta.cy);
+          else if (hasPrev) u = unit(prev.meta.cx, prev.meta.cy, c.meta.cx, c.meta.cy);
+          else {
+            const rx = c.meta.cx - 270;
+            const ry = c.meta.cy - 270;
+            const rl = Math.hypot(rx, ry) || 1;
+            u = [-ry / rl, rx / rl];
+          }
+          dx = u[0];
+          dy = u[1];
+          l = Math.hypot(dx, dy) || 1;
+        }
+        dx /= l;
+        dy /= l;
+
+        let tmin = Infinity;
+        let tmax = -Infinity;
+        this._cellOutlinePoints(c.meta).forEach((p) => {
+          const t = (p[0] - c.meta.cx) * dx + (p[1] - c.meta.cy) * dy;
+          if (t < tmin) tmin = t;
+          if (t > tmax) tmax = t;
+        });
+        if (tmax - tmin < 4) {
+          tmin -= 2;
+          tmax += 2;
+        }
+        c.grad = {
+          x1: c.meta.cx + dx * tmin,
+          y1: c.meta.cy + dy * tmin,
+          x2: c.meta.cx + dx * tmax,
+          y2: c.meta.cy + dy * tmax,
+          len: tmax - tmin
+        };
+      });
+
+      // Ống dẫn cho các cặp ô liên tiếp trong vòng nhưng không kề nhau
+      const pipes = [];
+      cells.forEach((c, i) => {
+        if (adjNext[i]) return;
+        pipes.push({ from: i, d: this._pipePath(c.meta, cells[(i + 1) % N].meta) });
+      });
+
+      return { N, cells, s1, vols, X, T, pipes };
+    });
+
+    const result = rings.some((r) => !r) ? null : rings;
+    this._ringCache[face] = result;
+    return result;
+  }
+
+  // Hiệu ứng Nước Chảy: vòng bể thông nhau, nước màu bị ép trôi qua các vách cố định
+  animateLiquidMove(move, duration = 160, wasRunning = false) {
+    if (!move || !this.cellElements || !this.cellMeta) return;
+    if (!this.container || this.container.offsetParent === null) return; // bản đồ đang ẩn
+
+    const face = move[0].toUpperCase();
+    const step = move.includes('2') ? 2 : (move.includes("'") ? 3 : 1);
+    const cycles = MOVE_CYCLES[face];
+    const rings = this._getRings(face);
+    if (!cycles || !rings) {
+      this.update();
+      return;
+    }
+
+    // Chạy chậm để nhìn rõ dòng nước; nếu nước trước đó còn đang chảy (chuỗi nước đi nhanh) thì chảy nhanh theo nhịp
+    const liquidDur = wasRunning
+      ? Math.max(90, Math.round(duration * 1.1))
+      : Math.max(Math.round(duration * 2.6), 780);
+    const isLite = liquidDur < 260;
+    this.highlightMove(move, Math.min(liquidDur, 500));
+
+    // Chữ ký trạng thái sau khi xoay (để giữ nước chảy khi mô hình 3D chốt xong trước)
+    const after = {};
+    FACE_SIG_ORDER.forEach((f) => {
+      after[f] = [...(this.state.faces[f] || [])];
+    });
+    cycles.forEach((cyc) => {
+      for (let i = 0; i < 4; i++) {
+        const from = cyc[i];
+        const to = cyc[(i + step) % 4];
+        after[to[0]][Number(to[1])] = this.state.faces[from[0]][Number(from[1])];
+      }
+    });
+    this._liquidTargetSig = FACE_SIG_ORDER.map((f) => after[f].join('')).join('');
+    this.liquidRunning = true;
+    this._liquidHold = false;
+
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const seq = ++this._animSeq;
+    const crestCache = {};
+    const crestOf = (c) => crestCache[c] || (crestCache[c] = blendHexWithWhite(c, 0.4));
+
+    const states = rings.map((ring, rIdx) => {
+      const N = ring.N;
+      const s = step === 2 ? 2 * ring.s1 : (step === 3 ? -ring.s1 : ring.s1);
+      const colors = ring.cells.map((c) => FACE_COLORS[this.state.faces[c.face][c.idx]] || '#334155');
+      const Xt = ringTargets(ring.X, ring.T, s);
+
+      const grads = ring.cells.map((c, i) => {
+        const g = document.createElementNS(svgNS, 'linearGradient');
+        g.setAttribute('id', `liq-g-${seq}-${rIdx}-${i}`);
+        g.setAttribute('gradientUnits', 'userSpaceOnUse');
+        g.setAttribute('x1', c.grad.x1.toFixed(2));
+        g.setAttribute('y1', c.grad.y1.toFixed(2));
+        g.setAttribute('x2', c.grad.x2.toFixed(2));
+        g.setAttribute('y2', c.grad.y2.toFixed(2));
+        this.animDefs.appendChild(g);
+
+        const fill = document.createElementNS(svgNS, 'path');
+        fill.setAttribute('d', c.meta.pathD);
+        fill.setAttribute('fill', `url(#liq-g-${seq}-${rIdx}-${i})`);
+        fill.setAttribute('stroke', '#090d16');
+        fill.setAttribute('stroke-width', '1.5');
+        this.liquidFillGroup.appendChild(fill);
+        return g;
+      });
+
+      const pipes = ring.pipes.map((p) => {
+        const wrap = document.createElementNS(svgNS, 'g');
+        const tube = document.createElementNS(svgNS, 'path');
+        tube.setAttribute('d', p.d);
+        tube.setAttribute('fill', 'none');
+        tube.setAttribute('stroke', '#0b1220');
+        tube.setAttribute('stroke-width', isLite ? '5' : '6.5');
+        tube.setAttribute('stroke-linecap', 'round');
+        const water = document.createElementNS(svgNS, 'path');
+        water.setAttribute('d', p.d);
+        water.setAttribute('fill', 'none');
+        water.setAttribute('stroke-width', isLite ? '3' : '3.8');
+        water.setAttribute('stroke-linecap', 'round');
+        wrap.appendChild(tube);
+        wrap.appendChild(water);
+        let shine = null;
+        if (!isLite) {
+          shine = document.createElementNS(svgNS, 'path');
+          shine.setAttribute('d', p.d);
+          shine.setAttribute('fill', 'none');
+          shine.setAttribute('stroke', '#ffffff');
+          shine.setAttribute('stroke-width', '1.8');
+          shine.setAttribute('stroke-linecap', 'round');
+          shine.setAttribute('stroke-dasharray', '5 13');
+          wrap.appendChild(shine);
+        }
+        wrap.setAttribute('opacity', '0');
+        this.animGroup.appendChild(wrap);
+        return { from: p.from, wrap, water, shine };
+      });
+
+      return { ring, N, s, colors, Xt, grads, pipes };
+    });
+
+    // Gợn xoáy nhẹ ở ô tâm mặt đang xoay
+    const ripples = [];
+    if (!isLite && face !== 'D') {
+      const cm = this.cellMeta[face] && this.cellMeta[face][4];
+      if (cm) {
+        for (let k = 0; k < 2; k++) {
+          const c = document.createElementNS(svgNS, 'circle');
+          c.setAttribute('cx', cm.cx.toFixed(2));
+          c.setAttribute('cy', cm.cy.toFixed(2));
+          c.setAttribute('r', '6');
+          c.setAttribute('fill', 'none');
+          c.setAttribute('stroke', '#ffffff');
+          c.setAttribute('stroke-width', '1.8');
+          c.setAttribute('opacity', '0');
+          this.animGroup.appendChild(c);
+          ripples.push(c);
+        }
+      }
+    }
+
+    const startTime = performance.now();
+
+    const render = (progress, now) => {
+      // Làm mượt kiểu sin: khởi động nhẹ, chảy đều, giảm tốc êm khi nước ổn định
+      const e = (1 - Math.cos(Math.PI * progress)) / 2;
+      const alpha = progress < 0.1 ? progress / 0.1 : (progress > 0.9 ? (1 - progress) / 0.1 : 1);
+      const phase = (now - startTime) * 0.045;
+
+      states.forEach((st) => {
+        const { ring, N, s, colors, Xt, grads, pipes } = st;
+        const fr = ringFrame(ring.X, ring.vols, ring.T, Xt, e);
+
+        fr.cells.forEach((segs, k) => {
+          const c = ring.cells[k];
+          const w = Math.max(0.05, Math.min(0.22, 15 / c.grad.len));
+          let html = '';
+          let last = 0;
+          const push = (off, col) => {
+            const o = Math.min(1, Math.max(last, off));
+            last = o;
+            html += `<stop offset="${(o * 100).toFixed(2)}%" stop-color="${col}"/>`;
+          };
+          push(0, colors[segs[0].blob]);
+          for (let q = 1; q < segs.length; q++) {
+            const f = segs[q].f;
+            const colA = colors[segs[q - 1].blob];
+            const colB = colors[segs[q].blob];
+            push(f - w, colA);
+            if (!isLite) push(f, crestOf(s > 0 ? colA : colB));
+            push(f + w, colB);
+          }
+          push(1, colors[segs[segs.length - 1].blob]);
+          grads[k].innerHTML = html;
+        });
+
+        pipes.forEach((p) => {
+          const vk = ring.vols[p.from];
+          const col = colors[fr.blobAt(ring.X[p.from] + vk - vk * 1e-3)];
+          p.water.setAttribute('stroke', col);
+          p.wrap.setAttribute('opacity', (alpha * 0.6).toFixed(2));
+          if (p.shine) p.shine.setAttribute('stroke-dashoffset', (s > 0 ? -phase : phase).toFixed(1));
+        });
+      });
+
+      ripples.forEach((c, k) => {
+        const ph = (progress * 1.5 + k * 0.5) % 1;
+        c.setAttribute('r', (6 + ph * 18).toFixed(2));
+        c.setAttribute('opacity', ((1 - ph) * 0.5 * alpha).toFixed(2));
+      });
+    };
+
+    render(0, startTime);
+
+    const animLoop = (now) => {
+      const progress = Math.min(1, (now - startTime) / liquidDur);
+      render(progress, now);
+      if (progress < 1) {
+        this.currentAnim = requestAnimationFrame(animLoop);
+        return;
+      }
+      this.currentAnim = null;
+      // Giữ mặt nước ở trạng thái cuối cho đến khi mô hình 3D chốt xong (nếu chưa), rồi mới gỡ lớp nước
+      this._liquidHold = true;
+      if (this._faceSig() === this._liquidTargetSig) {
+        this.update();
+      }
+    };
+
+    this.currentAnim = requestAnimationFrame(animLoop);
+  }
+
   // Thực thi hoạt họa xoay 60fps mượt mà cho Bia Bắn Tròn Hướng Tâm
   animateMove(move, duration = 160) {
     if (!move || !this.cellElements) return;
 
-    // Hủy hoạt họa đang chạy nếu có
-    if (this.currentAnim) {
-      cancelAnimationFrame(this.currentAnim);
-      this.currentAnim = null;
-    }
-    if (this.currentAnimElements) {
-      this.currentAnimElements.forEach(el => {
-        if (el) el.style.opacity = '1';
-      });
-      this.currentAnimElements = null;
-    }
-    if (this.animGroup) {
-      this.animGroup.innerHTML = '';
+    const wasLiquidRunning = this.liquidRunning;
+    this.cancelCurrentAnimation();
+
+    if (this.animationMode === 'liquid') {
+      this.animateLiquidMove(move, duration, wasLiquidRunning);
+      return;
     }
 
     const spec = this.getMoveSpec(move);
