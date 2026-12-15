@@ -166,7 +166,8 @@ export class Rubik3D {
       const border = new THREE.LineSegments(borderGeo, borderMat);
       panel.add(border);
 
-      // 9 ô phản chiếu trên bề mặt gương
+      // 9 ô phản chiếu trên bề mặt gương (đúng vật lý phản xạ phẳng theo từng hướng gương)
+      const isTopBottom = faceKey === 'U' || faceKey === 'D';
       for (let row = 0; row < 3; row++) {
         for (let col = 0; col < 3; col++) {
           const tileGeo = new THREE.PlaneGeometry(tileSize, tileSize);
@@ -180,9 +181,9 @@ export class Rubik3D {
           });
           const tile = new THREE.Mesh(tileGeo, tileMat);
 
-          // Phản chiếu gương
-          const posX = (col - 1) * (tileSize + tileGap);
-          const posY = (1 - row) * (tileSize + tileGap);
+          // Phản chiếu gương: 4 gương bên đảo trái<->phải theo trục ngang, 2 gương trên/dưới đảo trước<->sau
+          const posX = (isTopBottom ? (col - 1) : (1 - col)) * (tileSize + tileGap);
+          const posY = (isTopBottom ? (row - 1) : (1 - row)) * (tileSize + tileGap);
           tile.position.set(posX, posY, 0.05);
           tile.userData = { isMirrorTile: true, faceKey, tileIdx: row * 3 + col };
 
