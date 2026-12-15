@@ -43,7 +43,7 @@ const MOVE_RINGS = {
     ['B0', 'B1', 'B2', 'B5', 'B8', 'B7', 'B6', 'B3'],
   ],
   R: [
-    ['F2', 'F5', 'F8', 'U2', 'U5', 'U8', 'B6', 'B3', 'B0', 'D2', 'D5', 'D8'],
+    ['F8', 'F5', 'F2', 'U8', 'U5', 'U2', 'B0', 'B3', 'B6', 'D8', 'D5', 'D2'],
     ['R0', 'R1', 'R2', 'R5', 'R8', 'R7', 'R6', 'R3'],
   ],
   L: [
@@ -1065,7 +1065,7 @@ export class RadialDartboard {
 
         fr.cells.forEach((segs, k) => {
           const c = ring.cells[k];
-          const w = Math.max(0.05, Math.min(0.22, 15 / c.grad.len));
+          const w = Math.max(0.03, Math.min(0.11, 7 / c.grad.len));
           let html = '';
           let last = 0;
           const push = (off, col) => {
@@ -1078,6 +1078,7 @@ export class RadialDartboard {
             const f = segs[q].f;
             const colA = colors[segs[q - 1].blob];
             const colB = colors[segs[q].blob];
+            if (colA === colB) continue;
             push(f - w, colA);
             if (!isLite) push(f, crestOf(s > 0 ? colA : colB));
             push(f + w, colB);

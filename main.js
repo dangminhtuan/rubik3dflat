@@ -65,6 +65,7 @@ class App {
     this.chkMoveBar = document.getElementById('chk-move-bar');
     this.chkSound = document.getElementById('chk-sound');
     this.chkAutoSolve = document.getElementById('chk-auto-solve');
+    this.chkFloatingTurn = document.getElementById('chk-floating-turn');
     this.chkDartboardLiquid = document.getElementById('chk-dartboard-liquid');
     this.chkRealPalette = document.getElementById('chk-real-palette');
     this.sliderAutoSpeed = document.getElementById('slider-auto-speed');
@@ -81,6 +82,7 @@ class App {
       moveBar: localStorage.getItem('rubik_pref_moveBar') !== 'false',
       sound: localStorage.getItem('rubik_pref_sound') !== 'false',
       autoSolve: localStorage.getItem('rubik_pref_autoSolve') === 'true', // Mặc định tắt (false)
+      floatingTurnGuide: localStorage.getItem('rubik_pref_floating_turn') !== 'false', // Mặc định bật (true)
       dartboardAnim: localStorage.getItem('rubik_pref_dartboard_anim') || 'liquid', // 'liquid' | 'rotate'
       colorPalette: localStorage.getItem('rubik_pref_color_palette') || 'cyber', // 'cyber' | 'real'
       autoSpeed: parseFloat(localStorage.getItem('rubik_pref_auto_speed')) || 1.0,
@@ -111,6 +113,10 @@ class App {
     this.coachHintText = document.getElementById('coach-hint-text');
     this.coachSteps = document.getElementById('coach-steps');
     this.btnCoachStep = document.getElementById('btn-coach-step');
+    this.floatingTurnDock = document.getElementById('floating-turn-dock');
+    this.thumbWhyChip = document.getElementById('thumb-why-chip');
+    this.thumbMoveCode = document.getElementById('thumb-move-code');
+    this.thumbMoveCtx = document.getElementById('thumb-move-ctx');
     this.btnCoachStepInline = document.getElementById('btn-coach-step-inline');
     this.btnCoachStage = document.getElementById('btn-coach-stage');
     this.btnCoachAuto = document.getElementById('btn-coach-auto');
@@ -120,6 +126,12 @@ class App {
 
     this.coach = new CoachEngine();
     this.currentCoachMoves = [];
+    this.currentCoachBaseMoves = [];
+    this.currentCoachSegments = [];
+    this.currentCoachStepOffset = 0;
+    this.stagePreviewIndex = 0;
+    this.activePreviewSnapshot = null;
+    this.lastPreviewedChunk = null;
     this.coachUndoStack = [];
     this.currentCoachFormulaId = null;
     this.isAutoSolving = false;
@@ -170,6 +182,16 @@ class App {
     }
     if (this.chkAutoSolve) this.chkAutoSolve.checked = this.prefs.autoSolve;
 
+    // 5b. Nút Xoay Nổi & Lý Giải (Mặc định bật, hiện ở mọi chế độ kể cả 2D & Mẫu)
+    document.body.classList.toggle('hide-floating-turn-guide', !this.prefs.floatingTurnGuide);
+    if (this.chkFloatingTurn) this.chkFloatingTurn.checked = this.prefs.floatingTurnGuide;
+    if (this.floatingTurnDock) {
+      const targetHost = this.prefs.rubik3D ? this.canvasContainer : this.mandalaViewportsWrapper;
+      if (targetHost && this.floatingTurnDock.parentElement !== targetHost) {
+        targetHost.appendChild(this.floatingTurnDock);
+      }
+    }
+
     // 6. Hiệu ứng hoạt họa Bản đồ Hướng Tâm ('liquid' | 'rotate')
     this.syncDartboardAnimUI();
 
@@ -187,6 +209,7 @@ class App {
     localStorage.setItem('rubik_pref_moveBar', this.prefs.moveBar);
     localStorage.setItem('rubik_pref_sound', this.prefs.sound);
     localStorage.setItem('rubik_pref_autoSolve', this.prefs.autoSolve);
+    localStorage.setItem('rubik_pref_floating_turn', this.prefs.floatingTurnGuide);
     localStorage.setItem('rubik_pref_dartboard_anim', this.prefs.dartboardAnim || 'liquid');
     localStorage.setItem('rubik_pref_color_palette', this.prefs.colorPalette || 'cyber');
     localStorage.setItem('rubik_pref_auto_speed', this.prefs.autoSpeed || 1.0);
@@ -259,8 +282,16 @@ class App {
   onLanguageChange(lang) {
     this.updateLanguageUI(lang);
     this.populateFormulaList();
-    this.currentCoachMoves = [];
-    this.updateCoachUI();
+    if (!this.isStageSolving && !this.isAutoSolving) {
+      this.currentCoachMoves = [];
+      this.currentCoachBaseMoves = [];
+      this.currentCoachSegments = [];
+      this.currentCoachStepOffset = 0;
+      this.updateCoachUI();
+    }
+    this.syncStageButtonUI();
+    this.syncUndoButtonUI();
+    this.syncThumbStepButtonUI();
     if (this.mandalaContainer) {
       this.mandalaContainer.setAttribute('data-view-label', `🪐 ${i18n.t('tab_mandala')}`);
     }
@@ -399,6 +430,12 @@ class App {
         this.applyPreferences();
       });
     }
+    if (this.chkFloatingTurn) {
+      this.chkFloatingTurn.addEventListener('change', (e) => {
+        this.prefs.floatingTurnGuide = e.target.checked;
+        this.applyPreferences();
+      });
+    }
     if (this.chkDartboardLiquid) {
       this.chkDartboardLiquid.addEventListener('change', (e) => {
         this.prefs.dartboardAnim = e.target.checked ? 'liquid' : 'rotate';
@@ -516,6 +553,7 @@ class App {
           this.trainer.playAll(speedMs);
           this.btnPlayDemo.innerHTML = '⏸ <span class="btn-lbl">' + i18n.t('btn_auto_pause') + '</span>';
         }
+        this.syncThumbStepButtonUI();
       });
     }
     // Sự kiện chuyển đổi giữa các chế độ bản đồ 2D: 3 Vòng Tròn, Hướng Tâm, Song Song
@@ -569,12 +607,13 @@ class App {
         if (this.formulaPedagogyInfo) this.formulaPedagogyInfo.style.display = 'flex';
         this.formulaPanel.style.display = 'flex';
         this.coachPanel.style.display = 'none';
-        if (this.btnCoachStep) this.btnCoachStep.style.display = 'none';
+        if (this.btnCoachStep) this.btnCoachStep.style.display = 'inline-flex';
         if (this.btnCoachStepInline) this.btnCoachStepInline.style.display = 'none';
+        this.syncThumbStepButtonUI();
       });
     }
 
-    // Sự kiện Gia Sư AI: Tự Giải Hết, Bước Tiếp, Hoàn Tác
+    // Sự kiện Gia Sư AI & Thư Viện Mẫu: Tự Giải Hết, Bước Tiếp, Hoàn Tác
     if (this.btnCoachAuto) {
       this.btnCoachAuto.addEventListener('click', () => {
         this.toggleAutoSolve();
@@ -583,7 +622,12 @@ class App {
 
     if (this.btnCoachStep) {
       this.btnCoachStep.addEventListener('click', () => {
-        this.stepSolve();
+        if (this.tabModeFormula && this.tabModeFormula.classList.contains('active')) {
+          sound.playClick();
+          this.trainer.nextStep();
+        } else {
+          this.stepSolve();
+        }
       });
     }
 
@@ -636,27 +680,34 @@ class App {
     });
   }
 
-  executeMove(move, isUndo = false) {
+  executeMove(move, isUndo = false, keepCoachQueue = false) {
     if (this.rubik3D.isAnimating && this.rubik3D.animationQueue.length > 3) {
       return;
     }
 
     if (!isUndo) {
-      this.coachUndoStack.push(move);
-      if (this.btnCoachUndo) {
-        this.btnCoachUndo.disabled = false;
-      }
+      this.lastPreviewedChunk = null;
+      const matched = !!(this.currentCoachMoves && this.currentCoachMoves.length > 0 && this.currentCoachMoves[0] === move);
+      this.coachUndoStack.push({ type: 'single', move, fromCoachStep: matched });
 
       // Tịnh tiến hàng đợi gợi ý: Nếu nước đi khớp với nước tiếp theo, loại bỏ nước đó khỏi hàng đợi
-      if (this.currentCoachMoves && this.currentCoachMoves.length > 0 && this.currentCoachMoves[0] === move) {
+      if (matched) {
         this.currentCoachMoves.shift();
+        this.currentCoachStepOffset++;
       } else {
         // Người dùng tự xoay nước khác -> reset hàng đợi để Gia Sư tính toán lại từ thế cờ mới
         this.currentCoachMoves = [];
+        this.currentCoachBaseMoves = [];
+        this.currentCoachSegments = [];
+        this.currentCoachStepOffset = 0;
       }
-    } else {
+      this.syncUndoButtonUI();
+    } else if (!keepCoachQueue) {
       // Hoàn tác -> tính lại từ đầu
       this.currentCoachMoves = [];
+      this.currentCoachBaseMoves = [];
+      this.currentCoachSegments = [];
+      this.currentCoachStepOffset = 0;
     }
 
     if (!this.timerRunning && this.isScrambled) {
@@ -684,6 +735,9 @@ class App {
         if (this.moveCountEl) {
           this.moveCountEl.textContent = this.moveCount;
         }
+      }
+      if (this.isStageSolving) {
+        this.renderCoachMovePills();
       }
     }
   }
@@ -713,15 +767,27 @@ class App {
         }
       }
     } else if (this.isStageSolving) {
+      this.stagePreviewIndex++;
       if (isQueueEmpty) {
         this.isStageSolving = false;
         this.rubik3D.animationSpeed = this.savedNormalSpeed || 300;
+        this.lastPreviewedChunk = this.activePreviewSnapshot;
+        this.activePreviewSnapshot = null;
+        this.currentCoachMoves = [];
+        this.currentCoachBaseMoves = [];
+        this.currentCoachSegments = [];
+        this.currentCoachStepOffset = 0;
+        this.syncStageButtonUI();
         this.updateCoachUI();
+        if (this.lastPreviewedChunk?.analysis?.relationSummary) {
+          this.showToast(i18n.t('toast_preview_done', { summary: this.lastPreviewedChunk.analysis.relationSummary }));
+        }
       } else {
         const remaining = this.rubik3D.animationQueue.length;
         if (this.coachStageBadge) {
           this.coachStageBadge.innerHTML = `🏁 <span class="badge-lbl">${i18n.t('coach_remaining_moves', { count: remaining })}</span>`;
         }
+        this.renderCoachMovePills();
       }
     } else if (isQueueEmpty) {
       this.rubik3D.animationSpeed = this.savedNormalSpeed || 300;
@@ -867,6 +933,12 @@ class App {
     return Math.max(45, Math.round(base / mult));
   }
 
+  getStagePreviewDuration() {
+    const base = 450;
+    const mult = this.prefs && this.prefs.autoSpeed ? this.prefs.autoSpeed : 1.0;
+    return Math.max(120, Math.round(base / mult));
+  }
+
   setAutoSpeed(multiplier) {
     const mult = Math.max(0.25, Math.min(3.0, parseFloat(multiplier) || 1.0));
     if (!this.prefs) this.prefs = {};
@@ -887,10 +959,12 @@ class App {
     }
     localStorage.setItem('rubik_pref_auto_speed', mult);
 
-    // Nếu đang trong tiến trình tự giải, cập nhật animationSpeed ngay lập tức
-    if (this.isAutoSolving || this.isStageSolving) {
-      if (this.rubik3D) {
+    // Nếu đang trong tiến trình tự giải hoặc quay mẫu, cập nhật animationSpeed ngay lập tức
+    if (this.rubik3D) {
+      if (this.isAutoSolving) {
         this.rubik3D.animationSpeed = this.getAutoSolveDuration();
+      } else if (this.isStageSolving) {
+        this.rubik3D.animationSpeed = this.getStagePreviewDuration();
       }
     }
   }
@@ -907,9 +981,13 @@ class App {
     this.coachUndoStack = [];
     this.lastCoachStage = 0;
     this.currentCoachMoves = [];
-    if (this.btnCoachUndo) {
-      this.btnCoachUndo.disabled = true;
-    }
+    this.currentCoachBaseMoves = [];
+    this.currentCoachSegments = [];
+    this.currentCoachStepOffset = 0;
+    this.activePreviewSnapshot = null;
+    this.lastPreviewedChunk = null;
+    this.syncUndoButtonUI();
+    this.syncStageButtonUI();
     if (this.btnCoachAuto) {
       this.btnCoachAuto.innerHTML = '⚡ <span class="btn-lbl">' + i18n.t('btn_auto_solve') + '</span>';
       this.btnCoachAuto.classList.add('primary');
@@ -939,9 +1017,13 @@ class App {
     this.coachUndoStack = [];
     this.lastCoachStage = 0;
     this.currentCoachMoves = [];
-    if (this.btnCoachUndo) {
-      this.btnCoachUndo.disabled = true;
-    }
+    this.currentCoachBaseMoves = [];
+    this.currentCoachSegments = [];
+    this.currentCoachStepOffset = 0;
+    this.activePreviewSnapshot = null;
+    this.lastPreviewedChunk = null;
+    this.syncUndoButtonUI();
+    this.syncStageButtonUI();
     if (this.btnCoachAuto) {
       this.btnCoachAuto.innerHTML = '⚡ <span class="btn-lbl">' + i18n.t('btn_auto_solve') + '</span>';
       this.btnCoachAuto.classList.add('primary');
@@ -979,6 +1061,13 @@ class App {
     if (this.cubeInputModal) {
       this.cubeInputModal.syncPaletteButtons();
     }
+    if (!this.isStageSolving && !this.isAutoSolving) {
+      this.currentCoachMoves = [];
+      this.currentCoachBaseMoves = [];
+      this.currentCoachSegments = [];
+      this.currentCoachStepOffset = 0;
+      this.updateCoachUI();
+    }
   }
 
   /** Apply a user-entered real cube state (via painted facelets or move notation) and launch Coach mode. */
@@ -994,7 +1083,13 @@ class App {
     this.coachUndoStack = [];
     this.lastCoachStage = 0;
     this.currentCoachMoves = [];
-    if (this.btnCoachUndo) this.btnCoachUndo.disabled = true;
+    this.currentCoachBaseMoves = [];
+    this.currentCoachSegments = [];
+    this.currentCoachStepOffset = 0;
+    this.activePreviewSnapshot = null;
+    this.lastPreviewedChunk = null;
+    this.syncUndoButtonUI();
+    this.syncStageButtonUI();
     if (this.btnCoachAuto) {
       this.btnCoachAuto.innerHTML = '⚡ <span class="btn-lbl">' + i18n.t('btn_auto_solve') + '</span>';
       this.btnCoachAuto.classList.add('primary');
@@ -1097,6 +1192,32 @@ class App {
       const lbl = stepIdx >= formula.sequence.length ? i18n.t('btn_replay_demo') : i18n.t('btn_play_demo');
       this.btnPlayDemo.innerHTML = `⏭ <span class="btn-lbl">${lbl}</span>`;
     }
+    this.syncThumbStepButtonUI();
+  }
+
+  syncUndoButtonUI() {
+    if (!this.btnCoachUndo) return;
+    const top = this.coachUndoStack.length > 0 ? this.coachUndoStack[this.coachUndoStack.length - 1] : null;
+    this.btnCoachUndo.disabled = !top;
+    if (top && top.type === 'stage-preview') {
+      this.btnCoachUndo.classList.add('btn-undo-rewind');
+      this.btnCoachUndo.innerHTML = '↩️ <span class="btn-lbl">' + i18n.t('btn_undo_rewind') + '</span>';
+      this.btnCoachUndo.title = i18n.t('btn_undo_rewind_title');
+    } else {
+      this.btnCoachUndo.classList.remove('btn-undo-rewind');
+      this.btnCoachUndo.innerHTML = '↩️ <span class="btn-lbl">' + i18n.t('btn_undo') + '</span>';
+      this.btnCoachUndo.title = i18n.t('btn_undo_title');
+    }
+  }
+
+  syncStageButtonUI() {
+    if (!this.btnCoachStage) return;
+    if (this.isStageSolving) {
+      this.btnCoachStage.innerHTML = '⏹ <span class="btn-lbl">' + i18n.t('btn_stage_stop') + '</span>';
+    } else {
+      this.btnCoachStage.innerHTML = '⏭ <span class="btn-lbl">' + i18n.t('btn_stage_solve') + '</span>';
+      this.btnCoachStage.title = i18n.t('btn_stage_solve_title');
+    }
   }
 
   updateCoachUI() {
@@ -1107,9 +1228,8 @@ class App {
     // Tuyệt đối KHÔNG phân tích lại trạng thái và KHÔNG ghi đè hàng đợi khi hàng đợi chưa đi hết!
     if (this.currentCoachMoves && this.currentCoachMoves.length > 0) {
       this.renderCoachMovePills();
-      if (this.btnCoachUndo) {
-        this.btnCoachUndo.disabled = (this.coachUndoStack.length === 0);
-      }
+      this.syncUndoButtonUI();
+      this.syncStageButtonUI();
       return;
     }
 
@@ -1118,9 +1238,12 @@ class App {
     // Lúc này phân tích lại trạng thái 54 ô màu của khối:
     const analysis = this.coach.analyze(this.state);
 
-    // Ăn mừng khi tiến sang bước mới
+    // Ăn mừng & báo chuyển Chặng khi tiến sang chặng mới
     if (this.lastCoachStage > 0 && analysis.stage > this.lastCoachStage && analysis.stage <= 8) {
       sound.playVictory();
+      if (analysis.stage <= 7) {
+        this.showToast(i18n.t('toast_stage_advance', { prev: this.lastCoachStage, nextName: analysis.caseName }));
+      }
     }
 
     this.currentCoachMoves = analysis.moves ? [...analysis.moves] : [];
@@ -1128,10 +1251,146 @@ class App {
     this.renderCoachFullUI(analysis);
   }
 
+  getActiveCoachMoveContext() {
+    const activeIdx = this.isStageSolving ? this.stagePreviewIndex : this.currentCoachStepOffset;
+    const segments = (this.currentCoachSegments && this.currentCoachSegments.length > 0 && this.currentCoachBaseMoves.length > 0)
+      ? this.currentCoachSegments
+      : (this.currentCoachMoves && this.currentCoachMoves.length > 0
+          ? [{ kind: 'setup', label: '', title: '', moves: this.currentCoachMoves }]
+          : []);
+
+    if (segments.length === 0) return null;
+
+    let cursor = 0;
+    for (const seg of segments) {
+      const segLen = seg.moves.length;
+      if (activeIdx >= cursor && activeIdx < cursor + segLen) {
+        const move = seg.moves[activeIdx - cursor];
+        const posInSeg = activeIdx - cursor + 1;
+        let ctxText = '';
+        let ctxKind = seg.kind;
+
+        if (seg.kind === 'setup') {
+          const isStage1 = this.currentCoachAnalysis && this.currentCoachAnalysis.stage === 1;
+          ctxText = isStage1 ? i18n.t('thumb_ctx_single') : i18n.t('thumb_ctx_setup');
+          ctxKind = isStage1 ? 'single' : 'setup';
+        } else if (seg.kind === 'wrap') {
+          ctxText = i18n.t('thumb_ctx_wrap');
+          ctxKind = 'wrap';
+        } else {
+          ctxText = `${seg.label} ${posInSeg}/${segLen}`;
+        }
+
+        return {
+          move,
+          ctxText,
+          ctxKind,
+          segTitle: seg.title || '',
+          reason: seg.reason || (this.currentCoachAnalysis && this.currentCoachAnalysis.relationSummary) || ''
+        };
+      }
+      cursor += segLen;
+    }
+    return null;
+  }
+
+  getActiveFormulaMoveContext() {
+    const f = this.trainer && this.trainer.currentFormula;
+    if (!f || !f.sequence || f.sequence.length === 0) return null;
+
+    const idx = this.trainer.stepIndex >= f.sequence.length ? 0 : this.trainer.stepIndex;
+    const tagMap = {
+      'sexy-move': 'Sexy',
+      'left-sexy': 'Left Sexy',
+      'sledgehammer': 'Sledge',
+      'rev-sexy': 'Rev-Sexy',
+      'f2l-right': 'F2L R',
+      'f2l-left': 'F2L L',
+      'yellow-cross': 'Cross',
+      'sune': 'Sune',
+      'anti-sune': 'Anti-Sune',
+      'niklas': 'Niklas',
+      'orient-corner': i18n.t('seg_rd_sexy'),
+      't-perm': 'T-Perm',
+    };
+    const kindMap = {
+      'sexy-move': 'sexy',
+      'left-sexy': 'sexy',
+      'sledgehammer': 'insert-front',
+      'rev-sexy': 'rev-sexy',
+      'f2l-right': 'rev-sexy',
+      'f2l-left': 'left-rev-sexy',
+    };
+    const tag = tagMap[f.id] || f.stage || 'Combo';
+    return {
+      move: f.sequence[idx],
+      ctxText: `${tag} ${idx + 1}/${f.sequence.length}`,
+      ctxKind: kindMap[f.id] || 'sune',
+      segTitle: f.sequence.join(' '),
+      reason: f.description || ''
+    };
+  }
+
+  syncThumbStepButtonUI() {
+    const isFormulaMode = !!(this.tabModeFormula && this.tabModeFormula.classList.contains('active'));
+    const ctx = isFormulaMode ? this.getActiveFormulaMoveContext() : this.getActiveCoachMoveContext();
+
+    if (ctx) {
+      if (this.thumbMoveCode) this.thumbMoveCode.textContent = ctx.move;
+      if (this.thumbMoveCtx) this.thumbMoveCtx.textContent = ctx.ctxText;
+      if (this.btnCoachStep) {
+        if (isFormulaMode) {
+          this.btnCoachStep.disabled = !!(this.trainer && this.trainer.isPlaying);
+        }
+        this.btnCoachStep.setAttribute('data-ctx-kind', ctx.ctxKind);
+        this.btnCoachStep.title = `${ctx.move} — ${ctx.ctxText}${ctx.segTitle ? ' (' + ctx.segTitle + ')' : ''}`;
+      }
+      if (!isFormulaMode && this.btnCoachStepInline) {
+        this.btnCoachStepInline.innerHTML = `▶ ${ctx.move} <span class="btn-lbl inline-step-ctx">· ${ctx.ctxText}</span>`;
+        this.btnCoachStepInline.title = this.btnCoachStep ? this.btnCoachStep.title : ctx.move;
+      }
+      if (this.thumbWhyChip) {
+        if (ctx.reason) {
+          this.thumbWhyChip.style.display = '';
+          this.thumbWhyChip.textContent = `💡 ${ctx.reason}`;
+          this.thumbWhyChip.setAttribute('data-ctx-kind', ctx.ctxKind);
+        } else {
+          this.thumbWhyChip.style.display = 'none';
+        }
+      }
+      if (!isFormulaMode) {
+        const topUndo = this.coachUndoStack.length > 0 ? this.coachUndoStack[this.coachUndoStack.length - 1] : null;
+        const keepingPreviewHint = !!(this.lastPreviewedChunk && topUndo && topUndo.type === 'stage-preview');
+        if (this.coachHintText && ctx.reason && !keepingPreviewHint) {
+          this.coachHintText.classList.remove('preview-done-hint');
+          this.coachHintText.textContent = `💡 ${ctx.reason}`;
+          this.coachHintText.title = ctx.reason;
+        }
+      }
+    } else {
+      if (this.thumbMoveCode) this.thumbMoveCode.textContent = i18n.t('play_thumb_label');
+      if (this.thumbMoveCtx) this.thumbMoveCtx.textContent = '';
+      if (this.btnCoachStep) {
+        if (isFormulaMode) this.btnCoachStep.disabled = true;
+        this.btnCoachStep.removeAttribute('data-ctx-kind');
+        this.btnCoachStep.title = i18n.t('play_thumb_title');
+      }
+      if (!isFormulaMode && this.btnCoachStepInline) {
+        this.btnCoachStepInline.innerHTML = `▶ <span class="btn-lbl">${i18n.t('play_thumb_label')}</span>`;
+        this.btnCoachStepInline.title = i18n.t('play_thumb_title');
+      }
+      if (this.thumbWhyChip) {
+        this.thumbWhyChip.style.display = 'none';
+      }
+    }
+  }
+
   renderCoachMovePills() {
     if (!this.coachSteps) return;
     this.coachSteps.innerHTML = '';
-    if (!this.currentCoachMoves || this.currentCoachMoves.length === 0) {
+
+    const hasBaseSegments = this.currentCoachSegments && this.currentCoachSegments.length > 0 && this.currentCoachBaseMoves.length > 0;
+    if ((!this.currentCoachMoves || this.currentCoachMoves.length === 0) && !this.isStageSolving) {
       if (this.currentCoachAnalysis && this.currentCoachAnalysis.isSolved) {
         const span = document.createElement('span');
         span.className = 'coach-steps-badge';
@@ -1142,27 +1401,81 @@ class App {
       if (this.btnCoachStep) this.btnCoachStep.disabled = true;
       if (this.btnCoachStepInline) this.btnCoachStepInline.disabled = true;
       if (this.btnCoachStage) this.btnCoachStage.disabled = true;
-    } else {
-      this.currentCoachMoves.forEach((m, idx) => {
-        const span = document.createElement('span');
-        span.className = idx === 0 ? 'move-pill next-move' : 'move-pill';
-        span.textContent = m;
-        span.title = m;
-        span.style.cursor = 'pointer';
-        span.addEventListener('click', () => {
-          this.executeMove(m);
-        });
-        this.coachSteps.appendChild(span);
-      });
-      if (this.btnCoachAuto) this.btnCoachAuto.disabled = false;
-      if (this.btnCoachStep) this.btnCoachStep.disabled = false;
-      if (this.btnCoachStepInline) this.btnCoachStepInline.disabled = false;
-      if (this.btnCoachStage) this.btnCoachStage.disabled = false;
+      this.syncThumbStepButtonUI();
+      return;
     }
+
+    const segmentsToRender = hasBaseSegments
+      ? this.currentCoachSegments
+      : [{ kind: 'setup', label: '', title: '', moves: this.currentCoachMoves }];
+
+    const activeIdx = this.isStageSolving ? this.stagePreviewIndex : this.currentCoachStepOffset;
+    let globalIdx = 0;
+
+    const createMovePill = (m, idx, isWrap = false) => {
+      const span = document.createElement('span');
+      let cls = 'move-pill';
+      if (idx < activeIdx) {
+        cls += ' done-move';
+      } else if (idx === activeIdx) {
+        cls += this.isStageSolving ? ' active-preview' : ' next-move';
+      }
+      if (isWrap) {
+        cls += ' wrap-move';
+      }
+      span.className = cls;
+      span.textContent = m;
+      span.title = m;
+      span.style.cursor = this.isStageSolving ? 'default' : 'pointer';
+      span.addEventListener('click', () => {
+        if (!this.isStageSolving) {
+          this.executeMove(m);
+        }
+      });
+      return span;
+    };
+
+    for (const seg of segmentsToRender) {
+      if (seg.kind !== 'setup' && seg.kind !== 'wrap' && seg.label) {
+        const groupEl = document.createElement('span');
+        groupEl.className = `move-formula-group kind-${seg.kind}`;
+        const tagEl = document.createElement('span');
+        tagEl.className = 'formula-group-tag';
+        tagEl.textContent = seg.label;
+        if (seg.title) tagEl.title = seg.title;
+        groupEl.appendChild(tagEl);
+        for (const m of seg.moves) {
+          groupEl.appendChild(createMovePill(m, globalIdx++, false));
+        }
+        this.coachSteps.appendChild(groupEl);
+      } else {
+        const isWrap = seg.kind === 'wrap';
+        for (const m of seg.moves) {
+          this.coachSteps.appendChild(createMovePill(m, globalIdx++, isWrap));
+        }
+      }
+    }
+
+    if (this.coachSteps.scrollWidth > this.coachSteps.clientWidth) {
+      const activeEl = this.coachSteps.querySelector('.move-pill.active-preview, .move-pill.next-move');
+      if (activeEl) {
+        activeEl.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+      }
+    }
+
+    const disableStepButtons = this.isStageSolving;
+    if (this.btnCoachAuto) this.btnCoachAuto.disabled = disableStepButtons;
+    if (this.btnCoachStep) this.btnCoachStep.disabled = disableStepButtons;
+    if (this.btnCoachStepInline) this.btnCoachStepInline.disabled = disableStepButtons;
+    if (this.btnCoachStage) this.btnCoachStage.disabled = false;
+    this.syncThumbStepButtonUI();
   }
 
   renderCoachFullUI(analysis) {
     this.currentCoachAnalysis = analysis;
+    this.currentCoachBaseMoves = analysis.moves ? [...analysis.moves] : [];
+    this.currentCoachSegments = analysis.segments ? analysis.segments : [];
+    this.currentCoachStepOffset = 0;
 
     // Cập nhật huy hiệu tiến trình 7 bước
     if (analysis.isSolved || analysis.stage === 8) {
@@ -1195,16 +1508,25 @@ class App {
     }
 
     if (this.coachHintText) {
-      const fullHint = analysis.formula ? `${analysis.formula} — ${analysis.hint}` : analysis.hint;
-      this.coachHintText.textContent = fullHint;
-      this.coachHintText.title = fullHint;
+      const topUndo = this.coachUndoStack.length > 0 ? this.coachUndoStack[this.coachUndoStack.length - 1] : null;
+      if (this.lastPreviewedChunk && topUndo && topUndo.type === 'stage-preview') {
+        const previewHint = `✅ ${i18n.t('coach_just_previewed')}: ${this.lastPreviewedChunk.analysis.relationSummary} — ${i18n.t('coach_rewind_tip')}`;
+        this.coachHintText.textContent = previewHint;
+        this.coachHintText.title = previewHint;
+        this.coachHintText.classList.add('preview-done-hint');
+      } else {
+        this.coachHintText.classList.remove('preview-done-hint');
+        const fullHint = analysis.relationSummary
+          ? `💡 ${analysis.relationSummary}`
+          : (analysis.formula ? `${analysis.formula} — ${analysis.hint}` : analysis.hint);
+        this.coachHintText.textContent = fullHint;
+        this.coachHintText.title = fullHint;
+      }
     }
 
     this.renderCoachMovePills();
-
-    if (this.btnCoachUndo) {
-      this.btnCoachUndo.disabled = (this.coachUndoStack.length === 0);
-    }
+    this.syncUndoButtonUI();
+    this.syncStageButtonUI();
   }
 
   toggleAutoSolve() {
@@ -1226,7 +1548,16 @@ class App {
     if (!moves || moves.length === 0) return;
 
     this.isAutoSolving = true;
+    this.isStageSolving = false;
     this.currentCoachMoves = [];
+    this.currentCoachBaseMoves = [];
+    this.currentCoachSegments = [];
+    this.currentCoachStepOffset = 0;
+    this.activePreviewSnapshot = null;
+    this.lastPreviewedChunk = null;
+    this.syncStageButtonUI();
+    this.syncUndoButtonUI();
+    this.syncThumbStepButtonUI();
     if (this.btnCoachAuto) {
       this.btnCoachAuto.innerHTML = '⏸ <span class="btn-lbl">' + i18n.t('btn_auto_pause') + '</span>';
       this.btnCoachAuto.classList.remove('primary');
@@ -1261,17 +1592,58 @@ class App {
   }
 
   stageSolve() {
+    if (this.isStageSolving) {
+      this.isStageSolving = false;
+      this.rubik3D.animationQueue = [];
+      this.rubik3D.animationSpeed = this.savedNormalSpeed || 300;
+      this.activePreviewSnapshot = null;
+      this.syncStageButtonUI();
+      this.syncUndoButtonUI();
+      this.renderCoachMovePills();
+      return;
+    }
+
     if (this.rubik3D.isAnimating || (this.rubik3D.animationQueue && this.rubik3D.animationQueue.length > 0)) return;
     if (this.state.isSolved()) return;
 
-    const analysis = this.coach.analyze(this.state);
-    const moves = analysis.moves;
+    this.lastPreviewedChunk = null;
+
+    let moves;
+    let analysis;
+    if (this.currentCoachMoves && this.currentCoachMoves.length > 0 && this.currentCoachAnalysis) {
+      moves = [...this.currentCoachMoves];
+      analysis = this.currentCoachAnalysis;
+    } else {
+      analysis = this.coach.analyze(this.state);
+      moves = analysis.moves;
+      this.currentCoachMoves = moves ? [...moves] : [];
+      this.currentCoachBaseMoves = moves ? [...moves] : [];
+      this.currentCoachSegments = analysis.segments || [];
+      this.currentCoachStepOffset = 0;
+      this.lastCoachStage = analysis.stage;
+      this.renderCoachFullUI(analysis);
+    }
+
     if (!moves || moves.length === 0) return;
 
+    const snapshot = {
+      type: 'stage-preview',
+      prevFacelets: this.state.cube.asString(),
+      prevMoveCount: this.moveCount,
+      analysis,
+    };
+    this.coachUndoStack.push(snapshot);
+    this.activePreviewSnapshot = snapshot;
+
     this.isStageSolving = true;
-    this.currentCoachMoves = [];
+    this.stagePreviewIndex = this.currentCoachStepOffset;
     this.savedNormalSpeed = this.rubik3D.animationSpeed || 300;
-    this.rubik3D.animationSpeed = this.getAutoSolveDuration();
+    this.rubik3D.animationSpeed = this.getStagePreviewDuration();
+
+    this.syncStageButtonUI();
+    this.syncUndoButtonUI();
+    this.syncThumbStepButtonUI();
+    this.renderCoachMovePills();
 
     moves.forEach(m => {
       this.rubik3D.queueMove(m);
@@ -1282,16 +1654,61 @@ class App {
   }
 
   undoCoachMove() {
-    if (this.rubik3D.isAnimating || (this.rubik3D.animationQueue && this.rubik3D.animationQueue.length > 0)) return;
     if (this.coachUndoStack.length === 0) return;
 
-    const lastMove = this.coachUndoStack.pop();
-    const inv = lastMove.endsWith('2') ? lastMove : (lastMove.endsWith("'") ? lastMove.slice(0, -1) : lastMove + "'");
-
-    this.executeMove(inv, true);
-    if (this.btnCoachUndo) {
-      this.btnCoachUndo.disabled = (this.coachUndoStack.length === 0);
+    if (this.isStageSolving) {
+      this.isStageSolving = false;
+      this.rubik3D.animationQueue = [];
+      this.rubik3D.animationSpeed = this.savedNormalSpeed || 300;
+      this.activePreviewSnapshot = null;
+      this.syncStageButtonUI();
+    } else if (this.rubik3D.isAnimating || (this.rubik3D.animationQueue && this.rubik3D.animationQueue.length > 0)) {
+      return;
     }
+
+    const entry = this.coachUndoStack.pop();
+    if (!entry) return;
+
+    if (entry.type === 'stage-preview') {
+      this.lastPreviewedChunk = null;
+      this.state.loadFromString(entry.prevFacelets);
+      this.rubik3D.syncFromState();
+      this.moveCount = entry.prevMoveCount;
+      if (this.moveCountEl) {
+        this.moveCountEl.textContent = String(this.moveCount);
+      }
+
+      const solved = this.state.isSolved();
+      this.isScrambled = !solved;
+      if (!solved && this.statusBadge) {
+        this.statusBadge.innerHTML = '⏳ <span class="btn-lbl">' + i18n.t('status_solving') + '</span>';
+        this.statusBadge.className = 'badge-tag badge-warning';
+      }
+
+      this.currentCoachMoves = [];
+      this.currentCoachBaseMoves = [];
+      this.currentCoachSegments = [];
+      this.currentCoachStepOffset = 0;
+
+      sound.playClick();
+      this.updateAllViews();
+      this.updateCoachUI();
+      this.syncUndoButtonUI();
+      this.showToast(i18n.t('toast_rewound_preview'));
+      return;
+    }
+
+    this.lastPreviewedChunk = null;
+    const lastMove = typeof entry === 'string' ? entry : entry.move;
+    const inv = lastMove.endsWith('2') ? lastMove : (lastMove.endsWith("'") ? lastMove.slice(0, -1) : lastMove + "'");
+    const canKeepQueue = !!(typeof entry === 'object' && entry.fromCoachStep && this.currentCoachStepOffset > 0 && this.currentCoachBaseMoves.length > 0);
+    if (canKeepQueue) {
+      this.currentCoachStepOffset--;
+      this.currentCoachMoves.unshift(lastMove);
+    }
+
+    this.executeMove(inv, true, canKeepQueue);
+    this.syncUndoButtonUI();
   }
 }
 

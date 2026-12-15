@@ -16,7 +16,7 @@
 
     <!-- Bộ đếm Bước & Thời gian (Toggleable hiển thị) -->
     <div id="stats-bar" class="stats-bar">
-      <div class="stat-item"><span class="stat-label" data-i18n="stat_moves">BƯỚC:</span> <span id="move-count" class="stat-val">0</span></div>
+      <div class="stat-item"><span class="stat-label" data-i18n="stat_moves">XOAY:</span> <span id="move-count" class="stat-val">0</span></div>
       <div class="stat-item"><span class="stat-label" data-i18n="stat_time">GIỜ:</span> <span id="timer-display" class="stat-val">00:00.00</span></div>
     </div>
 
@@ -163,6 +163,13 @@
               </div>
             </label>
             <label class="popover-option">
+              <input type="checkbox" id="chk-floating-turn" checked>
+              <div class="option-info">
+                <span class="option-title" data-i18n="opt_floating_turn_title">🎯 Nút Xoay Nổi & Lý Giải</span>
+                <span class="option-desc" data-i18n="opt_floating_turn_desc">Hiện nút xoay to + giải thích ở mọi chế độ (Gia Sư, Mẫu, 2D)</span>
+              </div>
+            </label>
+            <label class="popover-option">
               <input type="checkbox" id="chk-dartboard-liquid" checked>
               <div class="option-info">
                 <span class="option-title" data-i18n="opt_dartboard_liquid_title">💧 Hiệu ứng Nước chảy (Hướng Tâm)</span>
@@ -225,11 +232,17 @@
 
       <!-- Canvas 3D Three.js -->
       <div id="rubik-canvas" class="canvas-wrapper">
-        <!-- Nút Play ngón cái chuyên dụng (Vị trí 1 - Golden Thumb Zone) -->
-        <button id="btn-coach-step" class="btn-thumb-play" data-i18n-title="play_thumb_title" title="Xoay đúng 1 nước tiếp theo (Nước đôi L2 = bấm L 2 lần)">
-          <span class="thumb-icon">▶</span>
-          <span class="btn-lbl" data-i18n="play_thumb_label">1 Nước</span>
-        </button>
+        <!-- Khung nổi Nút Xoay & Lý Giải (tự di chuyển sang khung 2D khi ẩn 3D) -->
+        <div id="floating-turn-dock" class="floating-turn-dock">
+          <div id="thumb-why-chip" class="thumb-why-chip" style="display: none;"></div>
+          <button id="btn-coach-step" class="btn-thumb-play" data-i18n-title="play_thumb_title" title="Xoay 1 nhịp tiếp theo theo gợi ý Gia Sư">
+            <span class="thumb-main-row">
+              <span class="thumb-icon">▶</span>
+              <span id="thumb-move-code" class="thumb-move-code" data-i18n="play_thumb_label">1 Xoay</span>
+            </span>
+            <span id="thumb-move-ctx" class="thumb-move-ctx btn-lbl"></span>
+          </button>
+        </div>
       </div>
 
       <!-- Thanh điều khiển trung tâm: Reset View & Reset Rubik + Thanh 12 phím xoay -->
@@ -303,7 +316,7 @@
         <!-- TẦNG 1: BẢNG SƯ PHẠM (LUÔN HIỂN THỊ - KHÔNG BỊ ẨN KHI TẮT TEXT NÚT) -->
         <div class="coach-pedagogy-banner">
           <div id="coach-pedagogy-info" class="pedagogy-info-container">
-            <span id="coach-stage-badge" class="coach-stage-badge">🏁 <span class="badge-lbl" data-i18n="coach_stage_prefix">BƯỚC </span>1/7</span>
+            <span id="coach-stage-badge" class="coach-stage-badge">🏁 <span class="badge-lbl" data-i18n="coach_stage_prefix">CHẶNG </span>1/7</span>
             <span id="coach-case-name" class="coach-case-name" data-i18n="coach_initial_case">Khối Đang Nguyên Bản</span>
             <span id="coach-formula-badge" class="coach-formula-badge" style="display: none;">📚 MẪU</span>
             <span class="pedagogy-separator">|</span>
@@ -326,8 +339,8 @@
           <!-- Nhóm điều khiển Gia Sư AI -->
           <div id="coach-panel" class="coach-panel-content">
             <div id="coach-steps" class="formula-steps-container"></div>
-            <button id="btn-coach-step-inline" class="btn-action primary btn-coach-step-inline" data-i18n-title="play_thumb_title" title="Xoay đúng 1 nước tiếp theo (Nước đôi L2 = bấm L 2 lần)">▶ <span class="btn-lbl" data-i18n="play_thumb_label">1 Nước</span></button>
-            <button id="btn-coach-stage" class="btn-action primary" data-i18n-title="btn_stage_solve_title" title="Máy tự giải hoàn tất bước này rồi dừng lại">⏭ <span class="btn-lbl" data-i18n="btn_stage_solve">Xong Bước</span></button>
+            <button id="btn-coach-step-inline" class="btn-action primary btn-coach-step-inline" data-i18n-title="play_thumb_title" title="Xoay 1 nhịp tiếp theo theo gợi ý Gia Sư">▶ <span class="btn-lbl" data-i18n="play_thumb_label">1 Xoay</span></button>
+            <button id="btn-coach-stage" class="btn-action primary" data-i18n-title="btn_stage_solve_title" title="Quay mẫu chậm cả Combo này (bấm ↩️ sau đó để quay lại xoay từng nhịp)">⏭ <span class="btn-lbl" data-i18n="btn_stage_solve">Xem Combo</span></button>
             <button id="btn-coach-auto" class="btn-action" data-i18n-title="btn_auto_solve_title" title="Máy tự động xoay giải toàn bộ về đích 6 mặt" style="display: none;">⚡ <span class="btn-lbl" data-i18n="btn_auto_solve">Tự Giải</span></button>
             <button id="btn-coach-undo" class="btn-action btn-undo" data-i18n-title="btn_undo_title" title="Hoàn tác lại nước vừa xoay" disabled>↩️ <span class="btn-lbl" data-i18n="btn_undo">Hoàn Tác</span></button>
           </div>

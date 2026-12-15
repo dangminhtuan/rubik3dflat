@@ -85,6 +85,172 @@ const FORMULA_I18N = {
       "description": "Rubik küpünün en temel formülü. 6 kez tekrarlandığında küpü orijinal haline döndürür!"
     }
   },
+  "sledgehammer": {
+    "sequence": [
+      "R'",
+      "F",
+      "R",
+      "F'"
+    ],
+    "vi": {
+      "name": "Sledgehammer (Búa Tạ — R' F R F')",
+      "stage": "Cơ bản",
+      "description": "Cụm nền tảng số 2 sau Sexy Move. Lặp 6 lần về nguyên bản; mở khóa rất nhiều công thức F2L/OLL/PLL!"
+    },
+    "en": {
+      "name": "Sledgehammer (R' F R F')",
+      "stage": "Basic",
+      "description": "The #2 core trigger after Sexy Move. Repeating 6 times restores the cube; unlocks many F2L/OLL/PLL formulas!"
+    },
+    "ja": {
+      "name": "スレッジハンマー (R' F R F')",
+      "stage": "基礎",
+      "description": "セクシームーブに次ぐ第2の基本手順。6回で元に戻り、多くのF2L/OLL/PLLに応用できます！"
+    },
+    "zh": {
+      "name": "下砸手法 Sledgehammer (R' F R F')",
+      "stage": "基础",
+      "description": "仅次于Sexy Move的第2核心基础手法。重复6次复原，解锁众多F2L/OLL/PLL公式！"
+    },
+    "es": {
+      "name": "Sledgehammer (R' F R F')",
+      "stage": "Básico",
+      "description": "El segundo disparador clave tras Sexy Move. Repetir 6 veces restaura el cubo; ¡desbloquea muchas fórmulas F2L/OLL/PLL!"
+    },
+    "fr": {
+      "name": "Sledgehammer (R' F R F')",
+      "stage": "Base",
+      "description": "Le 2e enchaînement clé après le Sexy Move. Répéter 6 fois restaure le cube !"
+    },
+    "de": {
+      "name": "Sledgehammer (R' F R F')",
+      "stage": "Basis",
+      "description": "Der zweitwichtigste Trigger nach dem Sexy Move. 6 Wiederholungen stellen den Würfel wieder her!"
+    },
+    "ru": {
+      "name": "Следжхаммер (R' F R F')",
+      "stage": "База",
+      "description": "Второй главный триггер после пиф-пафа. 6 повторений возвращают кубик; основа многих алгоритмов!"
+    },
+    "pt": {
+      "name": "Sledgehammer (R' F R F')",
+      "stage": "Básico",
+      "description": "O 2º gatilho essencial após o Sexy Move. Repetir 6 vezes restaura o cubo!"
+    },
+    "ko": {
+      "name": "슬레지해머 (R' F R F')",
+      "stage": "기초",
+      "description": "섹시 무브 다음가는 제2의 핵심 공식. 6번 반복하면 원상복구되며 F2L/OLL/PLL의 기초가 됩니다!"
+    },
+    "it": {
+      "name": "Sledgehammer (R' F R F')",
+      "stage": "Base",
+      "description": "Il 2° trigger chiave dopo il Sexy Move. Ripetuto 6 volte riporta il cubo allo stato iniziale!"
+    },
+    "ar": {
+      "name": "سليدج هامر (R' F R F')",
+      "stage": "أساسي",
+      "description": "الصيغة الأساسية الثانية بعد سيكسي موف. تكرارها 6 مرات يعيد المكعب لأصله!"
+    },
+    "hi": {
+      "name": "स्लेजहैमर (R' F R F')",
+      "stage": "बेसिक",
+      "description": "सेक्सी मूव के बाद दूसरा मुख्य सूत्र। 6 बार दोहराने पर क्यूब मूल स्थिति में लौट आता है!"
+    },
+    "id": {
+      "name": "Sledgehammer (R' F R F')",
+      "stage": "Dasar",
+      "description": "Pemicu inti ke-2 setelah Sexy Move. Diulang 6 kali mengembalikan kubus ke kondisi semula!"
+    },
+    "tr": {
+      "name": "Sledgehammer (R' F R F')",
+      "stage": "Temel",
+      "description": "Sexy Move'dan sonraki 2. temel tetikleyici. 6 tekrarda küp orijinal haline döner!"
+    }
+  },
+  "left-sexy": {
+    "sequence": [
+      "L'",
+      "U'",
+      "L",
+      "U"
+    ],
+    "vi": {
+      "name": "Left Sexy Move (Tay Trái — L' U' L U)",
+      "stage": "Cơ bản",
+      "description": "Bản đối xứng gương tay trái của Sexy Move. Lặp 6 lần sẽ đưa khối Rubik về nguyên bản!"
+    },
+    "en": {
+      "name": "Left Sexy Move (L' U' L U)",
+      "stage": "Basic",
+      "description": "Left-hand mirror of Sexy Move. Repeating 6 times returns the cube to its original state!"
+    },
+    "ja": {
+      "name": "左セクシームーブ (L' U' L U)",
+      "stage": "基礎",
+      "description": "セクシームーブの左手鏡像版。6回繰り返すと元の状態に戻ります！"
+    },
+    "zh": {
+      "name": "左手手法 Left Sexy (L' U' L U)",
+      "stage": "基础",
+      "description": "Sexy Move的左手镜像版本。重复6次即可恢复原状！"
+    },
+    "es": {
+      "name": "Left Sexy Move (L' U' L U)",
+      "stage": "Básico",
+      "description": "Versión espejo para mano izquierda del Sexy Move. ¡Repetir 6 veces restaura el cubo!"
+    },
+    "fr": {
+      "name": "Sexy Move Gauche (L' U' L U)",
+      "stage": "Base",
+      "description": "Miroir main gauche du Sexy Move. Répéter 6 fois remet le cube à l'état initial !"
+    },
+    "de": {
+      "name": "Linker Sexy Move (L' U' L U)",
+      "stage": "Basis",
+      "description": "Linkshändige Spiegelung des Sexy Move. 6 Wiederholungen stellen den Würfel wieder her!"
+    },
+    "ru": {
+      "name": "Левый пиф-паф (L' U' L U)",
+      "stage": "База",
+      "description": "Зеркальный пиф-паф для левой руки. 6 повторений возвращают кубик в исходное состояние!"
+    },
+    "pt": {
+      "name": "Left Sexy Move (L' U' L U)",
+      "stage": "Básico",
+      "description": "Espelho de mão esquerda do Sexy Move. Repetir 6 vezes restaura o cubo!"
+    },
+    "ko": {
+      "name": "왼손 섹시 무브 (L' U' L U)",
+      "stage": "기초",
+      "description": "섹시 무브의 왼손 거울 버전입니다. 6번 반복하면 원래 상태로 돌아옵니다!"
+    },
+    "it": {
+      "name": "Left Sexy Move (L' U' L U)",
+      "stage": "Base",
+      "description": "Specchio per mano sinistra del Sexy Move. Ripetuto 6 volte riporta il cubo allo stato iniziale!"
+    },
+    "ar": {
+      "name": "سيكسي موف الأيسر (L' U' L U)",
+      "stage": "أساسي",
+      "description": "النسخة المعكوسة لليد اليسرى من سيكسي موف. تكرارها 6 مرات يعيد المكعب لأصله!"
+    },
+    "hi": {
+      "name": "लेफ्ट सेक्सी मूव (L' U' L U)",
+      "stage": "बेसिक",
+      "description": "सेक्सी मूव का बाएँ हाथ का दर्पण रूप। 6 बार दोहराने पर क्यूब मूल स्थिति में लौट आता है!"
+    },
+    "id": {
+      "name": "Left Sexy Move (L' U' L U)",
+      "stage": "Dasar",
+      "description": "Cermin tangan kiri dari Sexy Move. Diulang 6 kali akan mengembalikan kubus ke kondisi semula!"
+    },
+    "tr": {
+      "name": "Sol Sexy Move (L' U' L U)",
+      "stage": "Temel",
+      "description": "Sexy Move'un sol el aynasıdır. 6 kez tekrarlandığında küpü orijinal haline döndürür!"
+    }
+  },
   "rev-sexy": {
     "sequence": [
       "U",

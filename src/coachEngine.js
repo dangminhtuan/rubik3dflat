@@ -2,6 +2,15 @@
 // Giám sát toàn bộ 54 ô màu thời gian thực và giải quyết chính xác từng giai đoạn theo giáo trình quốc tế
 import Cube from 'cubejs';
 import { i18n } from './i18n.js';
+import { getColorPalette } from './rubikState.js';
+
+function colorName(faceKey) {
+  if (faceKey === 'U' || faceKey === 'D') {
+    return i18n.t(`col_${faceKey}`);
+  }
+  const p = getColorPalette() === 'real' ? 'real' : 'cyber';
+  return i18n.t(`col_${p}_${faceKey}`);
+}
 
 const ALL_MOVES = ['U', "U'", "U2", 'D', "D'", "D2", 'L', "L'", "L2", 'R', "R'", "R2", 'F', "F'", "F2", 'B', "B'", "B2"];
 
@@ -127,7 +136,7 @@ function initCrossTable() {
   }
 }
 
-function solveStage1Cross(cube) {
+function solveStage1CrossMax7(cube) {
   initCrossTable();
   const initKey = getCrossStateKey(cube.asString());
   if (initKey === SOLVED_CROSS_KEY) return [];
@@ -166,6 +175,19 @@ function solveStage1Cross(cube) {
       }
     }
   }
+  return null;
+}
+
+function solveStage1Cross(cube) {
+  const direct = solveStage1CrossMax7(cube);
+  if (direct) return direct;
+
+  for (const m of ALL_MOVES) {
+    const nextC = cube.clone();
+    nextC.move(m);
+    const sub = solveStage1CrossMax7(nextC);
+    if (sub) return [m, ...sub];
+  }
   return [];
 }
 
@@ -200,58 +222,110 @@ function isCornerSolved(s, cornerName) {
   return false;
 }
 
-function solveStage2Corners(cube) {
-  const moves = [];
-  const c = cube.clone();
-  function apply(m) { moves.push(m); c.move(m); }
-  function applySeq(seq) { for (const m of seq) apply(m); }
+function countLayer1Corners(s) {
+  let count = 0;
+  if (isCornerSolved(s, 'DFR')) count++;
+  if (isCornerSolved(s, 'DLF')) count++;
+  if (isCornerSolved(s, 'DBL')) count++;
+  if (isCornerSolved(s, 'DRB')) count++;
+  return count;
+}
 
-  const CORNER_DEFS = [
-    {
-      name: 'DFR', colors: ['D', 'F', 'R'],
-      sexy: ["R", "U", "R'", "U'"],
-      uTurns: { 'URF': '', 'UFL': "U'", 'ULB': 'U2', 'UBR': 'U' }
-    },
-    {
-      name: 'DLF', colors: ['D', 'L', 'F'],
-      sexy: ["F", "U", "F'", "U'"],
-      uTurns: { 'UFL': '', 'ULB': "U'", 'UBR': 'U2', 'URF': 'U' }
-    },
-    {
-      name: 'DBL', colors: ['D', 'B', 'L'],
-      sexy: ["L", "U", "L'", "U'"],
-      uTurns: { 'ULB': '', 'UBR': "U'", 'URF': 'U2', 'UFL': 'U' }
-    },
-    {
-      name: 'DRB', colors: ['D', 'R', 'B'],
-      sexy: ["B", "U", "B'", "U'"],
-      uTurns: { 'UBR': '', 'URF': "U'", 'UFL': 'U2', 'ULB': 'U' }
+const CORNER_DEFS = [
+  {
+    name: 'DFR', colors: ['D', 'F', 'R'],
+    sexy: ["R", "U", "R'", "U'"],
+    uTurns: { 'URF': '', 'UFL': "U'", 'ULB': 'U2', 'UBR': 'U' }
+  },
+  {
+    name: 'DLF', colors: ['D', 'L', 'F'],
+    sexy: ["F", "U", "F'", "U'"],
+    uTurns: { 'UFL': '', 'ULB': "U'", 'UBR': 'U2', 'URF': 'U' }
+  },
+  {
+    name: 'DBL', colors: ['D', 'B', 'L'],
+    sexy: ["L", "U", "L'", "U'"],
+    uTurns: { 'ULB': '', 'UBR': "U'", 'URF': 'U2', 'UFL': 'U' }
+  },
+  {
+    name: 'DRB', colors: ['D', 'R', 'B'],
+    sexy: ["B", "U", "B'", "U'"],
+    uTurns: { 'UBR': '', 'URF': "U'", 'UFL': 'U2', 'ULB': 'U' }
+  }
+];
+
+const POP_SEXY_BY_SLOT = {
+  DFR: ["R", "U", "R'", "U'"],
+  DLF: ["F", "U", "F'", "U'"],
+  DBL: ["L", "U", "L'", "U'"],
+  DRB: ["B", "U", "B'", "U'"]
+};
+
+function solveStage2OneCorner(cube) {
+  const moves = [];
+  const segments = [];
+  const c = cube.clone();
+  function pushSeg(kind, label, seq, reason = '') {
+    const seg = { kind, label, title: seq.join(' '), moves: [...seq], reason };
+    segments.push(seg);
+    for (const m of seq) {
+      moves.push(m);
+      c.move(m);
     }
-  ];
+    return seg;
+  }
 
   for (const def of CORNER_DEFS) {
-    let guard = 0;
-    while (!isCornerSolved(c.asString(), def.name) && guard++ < 10) {
-      const s = c.asString();
-      const currentSlot = findCornerSlot(s, def.colors[0], def.colors[1], def.colors[2]);
+    const s = c.asString();
+    if (isCornerSolved(s, def.name)) continue;
 
-      if (['URF', 'UFL', 'ULB', 'UBR'].includes(currentSlot)) {
-        const uTurn = def.uTurns[currentSlot];
-        if (uTurn) apply(uTurn);
-        let sexyGuard = 0;
-        while (!isCornerSolved(c.asString(), def.name) && sexyGuard++ < 6) {
-          applySeq(def.sexy);
-        }
-        break;
-      } else {
-        if (currentSlot === 'DFR') applySeq(["R", "U", "R'", "U'"]);
-        else if (currentSlot === 'DLF') applySeq(["F", "U", "F'", "U'"]);
-        else if (currentSlot === 'DBL') applySeq(["L", "U", "L'", "U'"]);
-        else if (currentSlot === 'DRB') applySeq(["B", "U", "B'", "U'"]);
+    const piece = `${colorName('D')}–${colorName(def.colors[1])}–${colorName(def.colors[2])}`;
+    const currentSlot = findCornerSlot(s, def.colors[0], def.colors[1], def.colors[2]);
+    if (['URF', 'UFL', 'ULB', 'UBR'].includes(currentSlot)) {
+      const uTurn = def.uTurns[currentSlot];
+      if (uTurn) {
+        pushSeg('setup', '', [uTurn], i18n.t('why_s2_setup', { move: uTurn, piece }));
       }
+
+      const sexySegs = [];
+      let reps = 0;
+      while (!isCornerSolved(c.asString(), def.name) && reps < 6) {
+        sexySegs.push(pushSeg('sexy', i18n.t('seg_sexy'), def.sexy));
+        reps++;
+      }
+      const insertReason = i18n.t('why_s2_insert', { face: def.sexy[0], piece, count: reps });
+      sexySegs.forEach((seg) => { seg.reason = insertReason; });
+      const relationSummary = def.sexy[0] === 'R'
+        ? i18n.t('rel_sexy', { count: reps })
+        : i18n.t('rel_sexy_face', { face: def.sexy[0], seq: def.sexy.join(' '), count: reps });
+      return { moves, segments, relationSummary };
     }
+
+    if (currentSlot === def.name) {
+      const sexySegs = [];
+      let reps = 0;
+      while (!isCornerSolved(c.asString(), def.name) && reps < 6) {
+        sexySegs.push(pushSeg('sexy', i18n.t('seg_sexy'), def.sexy));
+        reps++;
+      }
+      const twistReason = i18n.t('why_s2_twist', { face: def.sexy[0], piece, count: reps });
+      sexySegs.forEach((seg) => { seg.reason = twistReason; });
+      const relationSummary = def.sexy[0] === 'R'
+        ? i18n.t('rel_sexy', { count: reps })
+        : i18n.t('rel_sexy_face', { face: def.sexy[0], seq: def.sexy.join(' '), count: reps });
+      return { moves, segments, relationSummary };
+    }
+
+    const popSeq = POP_SEXY_BY_SLOT[currentSlot] || def.sexy;
+    pushSeg('sexy', i18n.t('seg_sexy'), popSeq, i18n.t('why_s2_pop', { face: popSeq[0], piece }));
+    return {
+      moves,
+      segments,
+      relationSummary: i18n.t('rel_sexy_pop', { seq: popSeq.join(' ') })
+    };
   }
-  return moves;
+
+  return { moves, segments, relationSummary: '' };
 }
 
 // ==========================================
@@ -281,11 +355,23 @@ const LEFT_INSERT = {
 const NEXT_RIGHT = { F: 'R', R: 'B', B: 'L', L: 'F' };
 const NEXT_LEFT = { F: 'L', L: 'B', B: 'R', R: 'F' };
 
-function solveStage3F2L(cube) {
+function countLayer2Edges(s) {
+  let count = 0;
+  if (s[23] === 'F' && s[12] === 'R') count++;
+  if (s[21] === 'F' && s[41] === 'L') count++;
+  if (s[48] === 'B' && s[14] === 'R') count++;
+  if (s[50] === 'B' && s[39] === 'L') count++;
+  return count;
+}
+
+function solveStage3OneEdge(cube) {
   const moves = [];
-  const c = cube.clone();
-  function apply(m) { moves.push(m); c.move(m); }
-  function applySeq(seq) { for (const m of seq) apply(m); }
+  const segments = [];
+  const s = cube.asString();
+  function pushSeg(kind, label, seq, reason = '') {
+    segments.push({ kind, label, title: seq.join(' '), moves: [...seq], reason });
+    moves.push(...seq);
+  }
 
   const U_TO_FACE = {
     UF: { F: '', R: "U'", B: 'U2', L: 'U' },
@@ -294,94 +380,105 @@ function solveStage3F2L(cube) {
     UL: { F: "U'", R: 'U2', B: 'U', L: '' }
   };
 
-  let guard = 0;
-  while (!isLayer2(c.asString()) && guard++ < 15) {
-    const s = c.asString();
-    let target = null;
-    for (const ue of U_EDGES) {
-      const topColor = s[ue.top];
-      const sideColor = s[ue.side];
-      if (topColor !== 'U' && sideColor !== 'U') {
-        target = { slot: ue.name, topColor, sideColor };
-        break;
-      }
-    }
-
-    if (target) {
-      const face = target.sideColor;
-      const turn = U_TO_FACE[target.slot][face];
-      if (turn) apply(turn);
-
-      if (NEXT_RIGHT[face] === target.topColor) {
-        applySeq(RIGHT_INSERT[face]);
-      } else if (NEXT_LEFT[face] === target.topColor) {
-        applySeq(LEFT_INSERT[face]);
-      }
-    } else {
-      if (!(s[23] === 'F' && s[12] === 'R')) applySeq(RIGHT_INSERT['F']);
-      else if (!(s[21] === 'F' && s[41] === 'L')) applySeq(LEFT_INSERT['F']);
-      else if (!(s[48] === 'B' && s[14] === 'R')) applySeq(LEFT_INSERT['B']);
-      else if (!(s[50] === 'B' && s[39] === 'L')) applySeq(RIGHT_INSERT['B']);
+  let target = null;
+  for (const ue of U_EDGES) {
+    const topColor = s[ue.top];
+    const sideColor = s[ue.side];
+    if (topColor !== 'U' && sideColor !== 'U') {
+      target = { slot: ue.name, topColor, sideColor };
+      break;
     }
   }
-  return moves;
+
+  if (target) {
+    const face = target.sideColor;
+    const piece = `${colorName(target.sideColor)}–${colorName(target.topColor)}`;
+    const turn = U_TO_FACE[target.slot][face];
+    if (turn) {
+      pushSeg('setup', '', [turn], i18n.t('why_s3_setup', { move: turn, piece }));
+    }
+
+    if (NEXT_RIGHT[face] === target.topColor) {
+      const seq = RIGHT_INSERT[face];
+      const s1 = seq.slice(0, 4);
+      const s2 = seq.slice(4, 8);
+      pushSeg('rev-sexy', i18n.t('seg_rev_sexy'), s1, i18n.t('why_s3_pair_right', { piece }));
+      pushSeg('insert-front', i18n.t('seg_insert'), s2, i18n.t('why_s3_insert', { piece }));
+      const relationSummary = face === 'F'
+        ? i18n.t('rel_f2l_right', { s1: s1.join(' '), s2: s2.join(' ') })
+        : i18n.t('rel_f2l_right_face', { face, s1: s1.join(' '), s2: s2.join(' ') });
+      return { moves, segments, relationSummary, formulaId: 'f2l-right' };
+    }
+
+    const seq = LEFT_INSERT[face];
+    const s1 = seq.slice(0, 4);
+    const s2 = seq.slice(4, 8);
+    pushSeg('left-rev-sexy', i18n.t('seg_left_rev_sexy'), s1, i18n.t('why_s3_pair_left', { piece }));
+    pushSeg('insert-front', i18n.t('seg_insert'), s2, i18n.t('why_s3_insert', { piece }));
+    const relationSummary = face === 'F'
+      ? i18n.t('rel_f2l_left', { s1: s1.join(' '), s2: s2.join(' ') })
+      : i18n.t('rel_f2l_left_face', { face, s1: s1.join(' '), s2: s2.join(' ') });
+    return { moves, segments, relationSummary, formulaId: 'f2l-left' };
+  }
+
+  let seq = null;
+  let isLeft = false;
+  if (!(s[23] === 'F' && s[12] === 'R')) { seq = RIGHT_INSERT['F']; isLeft = false; }
+  else if (!(s[21] === 'F' && s[41] === 'L')) { seq = LEFT_INSERT['F']; isLeft = true; }
+  else if (!(s[48] === 'B' && s[14] === 'R')) { seq = LEFT_INSERT['B']; isLeft = true; }
+  else if (!(s[50] === 'B' && s[39] === 'L')) { seq = RIGHT_INSERT['B']; isLeft = false; }
+
+  if (!seq) return { moves, segments, relationSummary: '', formulaId: 'f2l-right' };
+
+  const s1 = seq.slice(0, 4);
+  const s2 = seq.slice(4, 8);
+  pushSeg(isLeft ? 'left-rev-sexy' : 'rev-sexy', i18n.t(isLeft ? 'seg_left_rev_sexy' : 'seg_rev_sexy'), s1, i18n.t('why_s3_pop_1'));
+  pushSeg('insert-front', i18n.t('seg_insert'), s2, i18n.t('why_s3_pop_2'));
+  return {
+    moves,
+    segments,
+    relationSummary: i18n.t('rel_f2l_pop', { s1: s1.join(' '), s2: s2.join(' ') }),
+    formulaId: isLeft ? 'f2l-left' : 'f2l-right'
+  };
 }
 
 // ==========================================
 // 5. STAGE 4 SOLVER: YELLOW CROSS
 // ==========================================
-function solveStage4Cross(cube) {
+function solveStage4OneStep(cube) {
   const moves = [];
-  const c = cube.clone();
-  function apply(m) { moves.push(m); c.move(m); }
-  function applySeq(seq) { for (const m of seq) apply(m); }
-
-  let guard = 0;
-  while (!isYellowCross(c.asString()) && guard++ < 4) {
-    const s = c.asString();
-    const edges = [s[1] === 'U', s[3] === 'U', s[5] === 'U', s[7] === 'U']; // UB, UL, UR, UF
-    const yellowCount = edges.filter(Boolean).length;
-    if (yellowCount === 4) break;
-
-    // Dot
-    if (yellowCount === 0) {
-      applySeq(["F", "R", "U", "R'", "U'", "F'"]);
-      continue;
-    }
-
-    // Line
-    if (edges[1] && edges[2]) { // horizontal (UL & UR)
-      applySeq(["F", "R", "U", "R'", "U'", "F'"]);
-      continue;
-    }
-    if (edges[0] && edges[3]) { // vertical (UB & UF)
-      apply('U');
-      applySeq(["F", "R", "U", "R'", "U'", "F'"]);
-      continue;
-    }
-
-    // Hook (L-shape)
-    if (edges[0] && edges[1]) { // top-left (UB & UL)
-      applySeq(["F", "U", "R", "U'", "R'", "F'"]);
-      continue;
-    }
-    if (edges[0] && edges[2]) { // top-right
-      apply("U'");
-      applySeq(["F", "U", "R", "U'", "R'", "F'"]);
-      continue;
-    }
-    if (edges[3] && edges[2]) { // bottom-right
-      apply('U2');
-      applySeq(["F", "U", "R", "U'", "R'", "F'"]);
-      continue;
-    }
-    if (edges[3] && edges[1]) { // bottom-left
-      apply('U');
-      applySeq(["F", "U", "R", "U'", "R'", "F'"]);
-      continue;
-    }
+  const segments = [];
+  function pushSeg(kind, label, seq, reason = '') {
+    segments.push({ kind, label, title: seq.join(' '), moves: [...seq], reason });
+    moves.push(...seq);
   }
-  return moves;
+
+  const s = cube.asString();
+  const edges = [s[1] === 'U', s[3] === 'U', s[5] === 'U', s[7] === 'U']; // UB, UL, UR, UF
+  const yellowCount = edges.filter(Boolean).length;
+  if (yellowCount === 4) return { moves, segments, relationSummary: '' };
+
+  if (yellowCount === 0 || (edges[1] && edges[2]) || (edges[0] && edges[3])) {
+    if (yellowCount > 0 && edges[0] && edges[3]) {
+      pushSeg('setup', '', ['U'], i18n.t('why_s4_setup', { move: 'U' }));
+    }
+    pushSeg('wrap', '', ['F'], i18n.t('why_s4_open'));
+    pushSeg('sexy', i18n.t('seg_sexy'), ["R", "U", "R'", "U'"], i18n.t('why_s4_sexy'));
+    pushSeg('wrap', '', ["F'"], i18n.t('why_s4_close'));
+    return { moves, segments, relationSummary: i18n.t('rel_oll_sexy') };
+  }
+
+  let setup = '';
+  if (edges[0] && edges[1]) setup = '';
+  else if (edges[0] && edges[2]) setup = "U'";
+  else if (edges[3] && edges[2]) setup = 'U2';
+  else if (edges[3] && edges[1]) setup = 'U';
+
+  if (setup) pushSeg('setup', '', [setup], i18n.t('why_s4_setup', { move: setup }));
+  pushSeg('wrap', '', ['F'], i18n.t('why_s4_open'));
+  pushSeg('rev-sexy', i18n.t('seg_rev_sexy'), ["U", "R", "U'", "R'"], i18n.t('why_s4_rev_sexy'));
+  pushSeg('wrap', '', ["F'"], i18n.t('why_s4_close'));
+  return { moves, segments, relationSummary: i18n.t('rel_oll_rev_sexy') };
 }
 
 // ==========================================
@@ -394,11 +491,13 @@ const SUNE_FACES = {
   L: ["F", "U", "F'", "U", "F", "U2", "F'", "U"]
 };
 
-function solveStage5Edges(cube) {
+function solveStage5OneStep(cube) {
   const moves = [];
-  const c = cube.clone();
-  function apply(m) { moves.push(m); c.move(m); }
-  function applySeq(seq) { for (const m of seq) apply(m); }
+  const segments = [];
+  function pushSeg(kind, label, seq, reason = '') {
+    segments.push({ kind, label, title: seq.join(' '), moves: [...seq], reason });
+    moves.push(...seq);
+  }
 
   function getMatches(s) {
     const m = [];
@@ -409,61 +508,66 @@ function solveStage5Edges(cube) {
     return m;
   }
 
-  for (let loop = 0; loop < 5; loop++) {
-    for (const u of ['', 'U', 'U2', "U'"]) {
-      const testC = c.clone();
-      if (u) testC.move(u);
-      if (getMatches(testC.asString()).length === 4) {
-        if (u) apply(u);
-        return moves;
-      }
-    }
-
-    let bestU = '';
-    let bestMatches = [];
-    for (const u of ['', 'U', 'U2', "U'"]) {
-      const testC = c.clone();
-      if (u) testC.move(u);
-      const matches = getMatches(testC.asString());
-      if (matches.length === 2) {
-        bestU = u;
-        bestMatches = matches;
-        break;
-      }
-    }
-
-    if (bestU) apply(bestU);
-
-    if ((bestMatches.includes('F') && bestMatches.includes('B')) ||
-        (bestMatches.includes('R') && bestMatches.includes('L'))) {
-      applySeq(SUNE_FACES['F']);
-      continue;
-    }
-
-    if (bestMatches.includes('B') && bestMatches.includes('R')) {
-      applySeq(SUNE_FACES['F']);
-    } else if (bestMatches.includes('B') && bestMatches.includes('L')) {
-      applySeq(SUNE_FACES['R']);
-    } else if (bestMatches.includes('F') && bestMatches.includes('L')) {
-      applySeq(SUNE_FACES['B']);
-    } else if (bestMatches.includes('F') && bestMatches.includes('R')) {
-      applySeq(SUNE_FACES['L']);
-    } else {
-      applySeq(SUNE_FACES['F']);
+  for (const u of ['', 'U', 'U2', "U'"]) {
+    const testC = cube.clone();
+    if (u) testC.move(u);
+    if (getMatches(testC.asString()).length === 4) {
+      if (u) pushSeg('setup', '', [u], i18n.t('why_s5_align', { move: u }));
+      return {
+        moves,
+        segments,
+        relationSummary: u ? i18n.t('rel_sune_align', { seq: u }) : ''
+      };
     }
   }
 
-  return moves;
+  let bestU = '';
+  let bestMatches = [];
+  for (const u of ['', 'U', 'U2', "U'"]) {
+    const testC = cube.clone();
+    if (u) testC.move(u);
+    const matches = getMatches(testC.asString());
+    if (matches.length === 2) {
+      bestU = u;
+      bestMatches = matches;
+      break;
+    }
+  }
+
+  if (bestU) pushSeg('setup', '', [bestU], i18n.t('why_s5_setup', { move: bestU }));
+
+  let seq = SUNE_FACES['F'];
+  if ((bestMatches.includes('F') && bestMatches.includes('B')) ||
+      (bestMatches.includes('R') && bestMatches.includes('L'))) {
+    seq = SUNE_FACES['F'];
+  } else if (bestMatches.includes('B') && bestMatches.includes('R')) {
+    seq = SUNE_FACES['F'];
+  } else if (bestMatches.includes('B') && bestMatches.includes('L')) {
+    seq = SUNE_FACES['R'];
+  } else if (bestMatches.includes('F') && bestMatches.includes('L')) {
+    seq = SUNE_FACES['B'];
+  } else if (bestMatches.includes('F') && bestMatches.includes('R')) {
+    seq = SUNE_FACES['L'];
+  }
+
+  pushSeg('sune', i18n.t('seg_sune'), seq, i18n.t('why_s5_sune'));
+  return {
+    moves,
+    segments,
+    relationSummary: i18n.t('rel_sune', { seq: seq.join(' ') })
+  };
 }
 
 // ==========================================
 // 7. STAGE 6 SOLVER: YELLOW CORNERS (Niklas)
 // ==========================================
-function solveStage6Corners(cube) {
+function solveStage6OneStep(cube) {
   const moves = [];
-  const c = cube.clone();
-  function apply(m) { moves.push(m); c.move(m); }
-  function applySeq(seq) { for (const m of seq) apply(m); }
+  const segments = [];
+  function pushSeg(kind, label, seq, reason = '') {
+    segments.push({ kind, label, title: seq.join(' '), moves: [...seq], reason });
+    moves.push(...seq);
+  }
 
   const NIKLAS = ["U", "R", "U'", "L'", "U", "R'", "U'", "L"];
 
@@ -476,63 +580,65 @@ function solveStage6Corners(cube) {
     return correct;
   }
 
-  let guard = 0;
-  while (!isCornersPositioned(c.asString()) && guard++ < 6) {
-    const correct = countCorrect(c.asString());
-    if (correct.length === 4) break;
-
-    if (correct.length === 0) {
-      applySeq(NIKLAS);
-      continue;
-    }
-
-    if (correct.includes('UFR')) {
-      applySeq(NIKLAS);
-    } else if (correct.includes('UBR')) {
-      apply("U'");
-      applySeq(NIKLAS);
-      apply('U');
-    } else if (correct.includes('UBL')) {
-      apply('U2');
-      applySeq(NIKLAS);
-      apply('U2');
-    } else if (correct.includes('UFL')) {
-      apply('U');
-      applySeq(NIKLAS);
-      apply("U'");
-    }
+  const correct = countCorrect(cube.asString());
+  if (correct.length === 4) {
+    return { moves, segments, relationSummary: '' };
   }
-  return moves;
+
+  if (correct.length === 0 || correct.includes('UFR')) {
+    pushSeg('niklas', i18n.t('seg_niklas'), NIKLAS, i18n.t('why_s6_niklas'));
+  } else if (correct.includes('UBR')) {
+    pushSeg('setup', '', ["U'"], i18n.t('why_s6_setup', { move: "U'" }));
+    pushSeg('niklas', i18n.t('seg_niklas'), NIKLAS, i18n.t('why_s6_niklas'));
+    pushSeg('setup', '', ['U'], i18n.t('why_s6_restore', { move: 'U' }));
+  } else if (correct.includes('UBL')) {
+    pushSeg('setup', '', ['U2'], i18n.t('why_s6_setup', { move: 'U2' }));
+    pushSeg('niklas', i18n.t('seg_niklas'), NIKLAS, i18n.t('why_s6_niklas'));
+    pushSeg('setup', '', ['U2'], i18n.t('why_s6_restore', { move: 'U2' }));
+  } else if (correct.includes('UFL')) {
+    pushSeg('setup', '', ['U'], i18n.t('why_s6_setup', { move: 'U' }));
+    pushSeg('niklas', i18n.t('seg_niklas'), NIKLAS, i18n.t('why_s6_niklas'));
+    pushSeg('setup', '', ["U'"], i18n.t('why_s6_restore', { move: "U'" }));
+  }
+
+  return { moves, segments, relationSummary: i18n.t('rel_niklas') };
 }
 
 // ==========================================
 // 8. STAGE 7 SOLVER: ORIENT CORNERS (R' D' R D)
 // ==========================================
-function solveStage7Orient(cube) {
+function solveStage7OrientSegments(cube) {
   const moves = [];
+  const segments = [];
   const c = cube.clone();
-  function apply(m) { moves.push(m); c.move(m); }
-  function applySeq(seq) { for (const m of seq) apply(m); }
+  function pushSeg(kind, label, seq, reason = '') {
+    segments.push({ kind, label, title: seq.join(' '), moves: [...seq], reason });
+    for (const m of seq) {
+      moves.push(m);
+      c.move(m);
+    }
+  }
 
   const RD = ["R'", "D'", "R", "D"];
 
   for (let i = 0; i < 4; i++) {
     let guard = 0;
     while (c.asString()[8] !== 'U' && guard++ < 6) {
-      applySeq(RD);
+      pushSeg('rd-sexy', i18n.t('seg_rd_sexy'), RD, i18n.t('why_s7_rd'));
     }
-    apply('U');
+    pushSeg('setup', '', ['U'], i18n.t('why_s7_next'));
   }
 
   for (const u of ['', 'U', 'U2', "U'"]) {
     const testC = c.clone();
     if (u) testC.move(u);
     if (isFullySolved(testC.asString())) {
-      if (u) apply(u);
+      if (u) pushSeg('setup', '', [u], i18n.t('why_s7_final', { move: u }));
       break;
     }
   }
-  return moves;
+
+  return { moves, segments, relationSummary: i18n.t('rel_rd_sexy') };
 }
 
 // ==========================================
@@ -568,6 +674,8 @@ export class CoachEngine {
         formula: i18n.t('coach_solved_formula'),
         hint: i18n.t('coach_solved_hint'),
         moves: [],
+        segments: [],
+        relationSummary: '',
         isSolved: true,
         color: '#10b981'
       };
@@ -593,50 +701,60 @@ export class CoachEngine {
         formula: i18n.t('stage1_formula'),
         hint: i18n.t('stage1_hint'),
         moves: stageMoves,
+        segments: stageMoves.length > 0
+          ? [{ kind: 'setup', label: '', title: '', moves: [...stageMoves], reason: i18n.t('why_cross', { count: Math.max(1, 4 - correctEdges) }) }]
+          : [],
+        relationSummary: i18n.t('rel_cross'),
         isSolved: false,
         color: '#38bdf8'
       };
     }
 
-    // 2. Bước 2: 4 góc trắng tầng 1 (White Corners)
+    // 2. Bước 2: 4 góc trắng tầng 1 (White Corners — 1 góc/cụm)
     if (!isLayer1(s)) {
-      const stageMoves = solveStage2Corners(state.cube);
+      const res = solveStage2OneCorner(state.cube);
+      const solvedCorners = countLayer1Corners(s);
 
       return {
         stage: 2,
-        remainingCount: stageMoves.length,
+        remainingCount: res.moves.length,
         badgeText: `🏁 ${i18n.t('coach_stage_prefix')}2${i18n.t('coach_step_of')}`,
         formulaTag: i18n.t('stage2_tag'),
         formulaId: 'sexy-move',
-        caseName: i18n.t('stage2_name'),
+        caseName: i18n.t('stage2_name_progress', { count: solvedCorners }),
         formula: i18n.t('stage2_formula'),
         hint: i18n.t('stage2_hint'),
-        moves: stageMoves,
+        moves: res.moves,
+        segments: res.segments,
+        relationSummary: res.relationSummary,
         isSolved: false,
         color: '#38bdf8'
       };
     }
 
-    // 3. Bước 3: 4 cạnh tầng giữa (Tầng 2 - F2L cơ bản)
+    // 3. Bước 3: 4 cạnh tầng giữa (Tầng 2 - F2L cơ bản — 1 cạnh/cụm)
     if (!isLayer2(s)) {
-      const stageMoves = solveStage3F2L(state.cube);
+      const res = solveStage3OneEdge(state.cube);
+      const solvedEdges = countLayer2Edges(s);
 
       return {
         stage: 3,
-        remainingCount: stageMoves.length,
+        remainingCount: res.moves.length,
         badgeText: `🏁 ${i18n.t('coach_stage_prefix')}3${i18n.t('coach_step_of')}`,
         formulaTag: i18n.t('stage3_tag'),
-        formulaId: 'f2l-right',
-        caseName: i18n.t('stage3_name'),
+        formulaId: res.formulaId,
+        caseName: i18n.t('stage3_name_progress', { count: solvedEdges }),
         formula: i18n.t('stage3_formula'),
         hint: i18n.t('stage3_hint'),
-        moves: stageMoves,
+        moves: res.moves,
+        segments: res.segments,
+        relationSummary: res.relationSummary,
         isSolved: false,
         color: '#38bdf8'
       };
     }
 
-    // 4. Bước 4: Dấu cộng vàng đỉnh (Yellow Cross on U)
+    // 4. Bước 4: Dấu cộng vàng đỉnh (Yellow Cross on U — 1 cụm F...F')
     if (!isYellowCross(s)) {
       const yellowCount = [s[1], s[3], s[5], s[7]].filter(c => c === 'U').length;
       let caseDesc = i18n.t('case_dot');
@@ -648,74 +766,82 @@ export class CoachEngine {
         }
       }
 
-      const stageMoves = solveStage4Cross(state.cube);
+      const res = solveStage4OneStep(state.cube);
 
       return {
         stage: 4,
-        remainingCount: stageMoves.length,
+        remainingCount: res.moves.length,
         badgeText: `🏁 ${i18n.t('coach_stage_prefix')}4${i18n.t('coach_step_of')}`,
         formulaTag: i18n.t('stage4_tag'),
         formulaId: 'yellow-cross',
         caseName: i18n.t('stage4_name', { caseDesc }),
         formula: i18n.t('stage4_formula'),
         hint: i18n.t('stage4_hint'),
-        moves: stageMoves,
+        moves: res.moves,
+        segments: res.segments,
+        relationSummary: res.relationSummary,
         isSolved: false,
         color: '#38bdf8'
       };
     }
 
-    // 5. Bước 5: Khớp màu 4 cạnh đỉnh với tâm mặt bên (Sune)
+    // 5. Bước 5: Khớp màu 4 cạnh đỉnh với tâm mặt bên (Sune — 1 lượt)
     if (!isYellowEdges(s)) {
-      const stageMoves = solveStage5Edges(state.cube);
+      const res = solveStage5OneStep(state.cube);
 
       return {
         stage: 5,
-        remainingCount: stageMoves.length,
+        remainingCount: res.moves.length,
         badgeText: `🏁 ${i18n.t('coach_stage_prefix')}5${i18n.t('coach_step_of')}`,
         formulaTag: i18n.t('stage5_tag'),
         formulaId: 'sune',
         caseName: i18n.t('stage5_name'),
         formula: i18n.t('stage5_formula'),
         hint: i18n.t('stage5_hint'),
-        moves: stageMoves,
+        moves: res.moves,
+        segments: res.segments,
+        relationSummary: res.relationSummary,
         isSolved: false,
         color: '#38bdf8'
       };
     }
 
-    // 6. Bước 6: Định vị 4 góc đỉnh (Niklas)
+    // 6. Bước 6: Định vị 4 góc đỉnh (Niklas — 1 lượt)
     if (!isCornersPositioned(s)) {
-      const stageMoves = solveStage6Corners(state.cube);
+      const res = solveStage6OneStep(state.cube);
 
       return {
         stage: 6,
-        remainingCount: stageMoves.length,
+        remainingCount: res.moves.length,
         badgeText: `🏁 ${i18n.t('coach_stage_prefix')}6${i18n.t('coach_step_of')}`,
         formulaTag: i18n.t('stage6_tag'),
         formulaId: 'niklas',
         caseName: i18n.t('stage6_name'),
         formula: i18n.t('stage6_formula'),
         hint: i18n.t('stage6_hint'),
-        moves: stageMoves,
+        moves: res.moves,
+        segments: res.segments,
+        relationSummary: res.relationSummary,
         isSolved: false,
         color: '#38bdf8'
       };
     }
 
-    // 7. Bước 7: Lật góc vàng về đích (R' D' R D)
-    const stageMoves = solveStage7Orient(state.cube);
+    // 7. Bước 7: Lật góc vàng về đích (R' D' R D — giữ trọn mạch để bảo toàn đáy)
+    const res = solveStage7OrientSegments(state.cube);
 
     return {
       stage: 7,
-      remainingCount: stageMoves.length,
+      remainingCount: res.moves.length,
       badgeText: `🏁 ${i18n.t('coach_stage_prefix')}7${i18n.t('coach_step_of')}`,
       formulaTag: i18n.t('stage7_tag'),
       formulaId: 'orient-corner',
       caseName: i18n.t('stage7_name'),
       formula: i18n.t('stage7_formula'),
       hint: i18n.t('stage7_hint'),
-      moves: stageMoves,
+      moves: res.moves,
+      segments: res.segments,
+      relationSummary: res.relationSummary,
       isSolved: false,
       color: '#38bdf8'
     };
