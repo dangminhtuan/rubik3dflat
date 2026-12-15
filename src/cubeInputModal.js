@@ -12,6 +12,7 @@ import {
   parseMoveNotation,
   parseCubeJson,
   getAiCubePrompt,
+  buildAiFixPrompt,
 } from './rubikState.js';
 import { i18n } from './i18n.js';
 
@@ -49,7 +50,8 @@ export class CubeInputModal {
     this.onPaletteChange = onPaletteChange;
 
     this.isOpen = false;
-    this.activeTab = 'paint'; // 'paint' | 'notation'
+    this.activeTab = 'paint'; // 'paint' | 'notation' | 'json'
+    this.jsonCaptureMode = '6photo'; // '6photo' | '2photo'
     this.inputMode = 'auto'; // 'auto' | 'brush'
     this.selectedColor = 'U';
     this.isPointerDown = false;
@@ -108,12 +110,17 @@ export class CubeInputModal {
     this.presetBtns = document.querySelectorAll('.notation-preset-btn');
 
     // Tab AI JSON
+    this.btnJsonMode6 = document.getElementById('btn-json-mode-6photo');
+    this.btnJsonMode2 = document.getElementById('btn-json-mode-2photo');
+    this.guide6PhotoEl = document.getElementById('ai-guide-6photo');
+    this.guide2PhotoEl = document.getElementById('ai-guide-2photo');
     this.btnCopyAiPrompt = document.getElementById('btn-copy-ai-prompt');
     this.promptPreviewText = document.getElementById('ai-prompt-preview-text');
     this.btnPasteCubeJson = document.getElementById('btn-paste-cube-json');
     this.btnClearCubeJson = document.getElementById('btn-clear-cube-json');
     this.jsonTextarea = document.getElementById('input-cube-json');
     this.jsonValidationEl = document.getElementById('json-validation-msg');
+    this.btnCopyFixPrompt = document.getElementById('btn-copy-ai-fix-prompt');
     this.btnJsonToPaint = document.getElementById('btn-json-to-paint');
     this.btnApplyJson = document.getElementById('btn-apply-json');
     this.lastJsonResult = null;
@@ -283,8 +290,17 @@ export class CubeInputModal {
       this.btnApplyNotation.addEventListener('click', () => this.submitNotationMoves());
     }
 
+    if (this.btnJsonMode6) {
+      this.btnJsonMode6.addEventListener('click', () => this.setJsonCaptureMode('6photo'));
+    }
+    if (this.btnJsonMode2) {
+      this.btnJsonMode2.addEventListener('click', () => this.setJsonCaptureMode('2photo'));
+    }
     if (this.btnCopyAiPrompt) {
       this.btnCopyAiPrompt.addEventListener('click', () => this.copyAiPrompt());
+    }
+    if (this.btnCopyFixPrompt) {
+      this.btnCopyFixPrompt.addEventListener('click', () => this.copyAiFixPrompt());
     }
     if (this.btnPasteCubeJson) {
       this.btnPasteCubeJson.addEventListener('click', () => this.pasteCubeJson());
@@ -344,7 +360,7 @@ export class CubeInputModal {
     this.setTab('paint');
     this.clearOuterCells(false);
     this.syncPaletteButtons();
-    this.syncAiPromptPreview();
+    this.setJsonCaptureMode(this.jsonCaptureMode);
     this.renderNotationValidation();
     this.renderJsonValidation();
   }
@@ -584,6 +600,23 @@ export class CubeInputModal {
     return FACE_ORDER_KEYS[faceIdx] || 'U';
   }
 
+  formatValidationError(valRes) {
+    if (!valRes || valRes.valid) return '';
+    if (valRes.code === 'incomplete') {
+      return i18n.t('modal_val_incomplete', { count: valRes.missingCount });
+    }
+    if (valRes.code === 'count_mismatch') {
+      const counts = valRes.counts || this.getColorCounts();
+      const over = PALETTE_ORDER.filter((k) => (counts[k] || 0) > 9).map((k) => `${this.getColorLabel(k)} (${counts[k]})`);
+      const under = PALETTE_ORDER.filter((k) => (counts[k] || 0) < 9).map((k) => `${this.getColorLabel(k)} (${counts[k]})`);
+      return i18n.t('modal_val_count_mismatch', {
+        over: over.join(', ') || '—',
+        under: under.join(', ') || '—',
+      });
+    }
+    return i18n.t(`modal_val_${valRes.code}`);
+  }
+
   renderAll() {
     if (!this.netContainer) return;
 
@@ -657,20 +690,10 @@ export class CubeInputModal {
         this.validationEl.textContent = `${prefix}${i18n.t('modal_val_ok')}`;
       } else if (valRes.code === 'incomplete') {
         this.validationEl.classList.add('status-warn');
-        this.validationEl.textContent = i18n.t('modal_val_incomplete', {
-          count: valRes.missingCount,
-        });
-      } else if (valRes.code === 'count_mismatch') {
-        const over = PALETTE_ORDER.filter((k) => counts[k] > 9).map((k) => `${this.getColorLabel(k)} (${counts[k]})`);
-        const under = PALETTE_ORDER.filter((k) => counts[k] < 9).map((k) => `${this.getColorLabel(k)} (${counts[k]})`);
-        this.validationEl.classList.add('status-err');
-        this.validationEl.textContent = i18n.t('modal_val_count_mismatch', {
-          over: over.join(', ') || '—',
-          under: under.join(', ') || '—',
-        });
+        this.validationEl.textContent = this.formatValidationError(valRes);
       } else {
         this.validationEl.classList.add('status-err');
-        this.validationEl.textContent = i18n.t(`modal_val_${valRes.code}`);
+        this.validationEl.textContent = this.formatValidationError(valRes);
       }
     }
 
@@ -734,9 +757,24 @@ export class CubeInputModal {
     this.close();
   }
 
+  setJsonCaptureMode(mode) {
+    this.jsonCaptureMode = mode === '2photo' ? '2photo' : '6photo';
+    const is6 = this.jsonCaptureMode === '6photo';
+    if (this.btnJsonMode6) this.btnJsonMode6.classList.toggle('active', is6);
+    if (this.btnJsonMode2) this.btnJsonMode2.classList.toggle('active', !is6);
+    if (this.guide6PhotoEl) this.guide6PhotoEl.style.display = is6 ? 'flex' : 'none';
+    if (this.guide2PhotoEl) this.guide2PhotoEl.style.display = is6 ? 'none' : 'flex';
+    if (this.jsonTextarea) {
+      this.jsonTextarea.placeholder = is6
+        ? '{"top":["YYY",...],"front":["GGG",...],...}'
+        : '{"photo1":{"top":["YOY","GYG","WYW"],...},"photo2":{...}}';
+    }
+    this.syncAiPromptPreview();
+  }
+
   syncAiPromptPreview() {
     if (this.promptPreviewText) {
-      this.promptPreviewText.textContent = getAiCubePrompt(i18n.getLanguage());
+      this.promptPreviewText.textContent = getAiCubePrompt(i18n.getLanguage(), this.jsonCaptureMode);
     }
   }
 
@@ -767,7 +805,7 @@ export class CubeInputModal {
   }
 
   async copyAiPrompt() {
-    const promptText = getAiCubePrompt(i18n.getLanguage());
+    const promptText = getAiCubePrompt(i18n.getLanguage(), this.jsonCaptureMode);
     const ok = await this.copyTextSafe(promptText);
     if (ok && this.btnCopyAiPrompt) {
       clearTimeout(this._copyBtnTimer);
@@ -775,6 +813,25 @@ export class CubeInputModal {
       this._copyBtnTimer = setTimeout(() => {
         if (this.btnCopyAiPrompt) {
           this.btnCopyAiPrompt.textContent = i18n.t('modal_json_copy_prompt');
+        }
+      }, 1800);
+    }
+  }
+
+  async copyAiFixPrompt() {
+    if (!this.lastJsonResult || !this.lastJsonResult.ok || !this.lastJsonResult.validation) return;
+    const fixText = buildAiFixPrompt(
+      this.lastJsonResult.validation,
+      (k) => this.getColorLabel(k),
+      i18n.getLanguage()
+    );
+    const ok = await this.copyTextSafe(fixText);
+    if (ok && this.btnCopyFixPrompt) {
+      clearTimeout(this._copyFixTimer);
+      this.btnCopyFixPrompt.textContent = i18n.t('modal_json_fix_copied');
+      this._copyFixTimer = setTimeout(() => {
+        if (this.btnCopyFixPrompt) {
+          this.btnCopyFixPrompt.textContent = i18n.t('modal_json_copy_fix');
         }
       }, 1800);
     }
@@ -812,6 +869,10 @@ export class CubeInputModal {
       this.btnJsonToPaint.classList.remove('btn-fix-in-paint');
       this.btnJsonToPaint.textContent = i18n.t('modal_json_to_paint');
     }
+    if (this.btnCopyFixPrompt) {
+      this.btnCopyFixPrompt.style.display = 'none';
+      this.btnCopyFixPrompt.textContent = i18n.t('modal_json_copy_fix');
+    }
 
     if (!res.ok) {
       if (this.btnApplyJson) this.btnApplyJson.disabled = true;
@@ -846,14 +907,14 @@ export class CubeInputModal {
       return;
     }
 
-    // JSON đọc đủ 54 ô nhưng AI nhìn nhầm 1-2 ô màu -> cho đổ sang lưới để sửa ngay!
-    this.jsonValidationEl.className = 'cube-input-validation status-warn';
-    const detail = i18n.t(`modal_val_${val.code}`, {
-      over: '',
-      under: '',
-    });
+    // JSON đọc đủ 54 ô nhưng AI nhìn nhầm 1-2 ô màu -> báo rõ lỗi + bật nút bắt AI soi lại & nút sửa trên lưới!
+    this.jsonValidationEl.className = 'cube-input-validation status-err';
+    const detail = this.formatValidationError(val);
     this.jsonValidationEl.textContent = i18n.t('modal_json_needs_fix', { detail });
     if (this.btnApplyJson) this.btnApplyJson.disabled = true;
+    if (this.btnCopyFixPrompt) {
+      this.btnCopyFixPrompt.style.display = 'inline-flex';
+    }
     if (this.btnJsonToPaint) {
       this.btnJsonToPaint.disabled = false;
       this.btnJsonToPaint.classList.add('btn-fix-in-paint');

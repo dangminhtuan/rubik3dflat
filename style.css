@@ -2178,3 +2178,84 @@ body.hide-rubik-3d .btn-coach-step-inline {
     font-size: 9px;
   }
 }
+
+/* Sơ đồ 6 ảnh chụp thẳng mặt */
+.ai-guide-6grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.ai-6face-card {
+  background: rgba(9, 13, 22, 0.92);
+  border: 1px solid rgba(71, 85, 105, 0.55);
+  border-radius: 6px;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+.ai-6face-top-cue {
+  width: 100%;
+  text-align: center;
+  font-size: 8.5px;
+  font-weight: 800;
+  color: #e2e8f0;
+  border-bottom: 2.5px solid var(--cue, #94a3b8);
+  padding-bottom: 1.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ai-6face-swatch {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1.5px;
+  padding: 2px;
+  background: #090d16;
+  border-radius: 4px;
+}
+
+.ai-6face-swatch span {
+  background: var(--face, #334155);
+  border-radius: 1.5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ai-6face-swatch .c-dot {
+  font-size: 8.5px;
+  font-weight: 900;
+  color: #ffffff;
+  line-height: 1;
+}
+
+.ai-6face-label {
+  font-size: 9px;
+  font-weight: 800;
+  color: #cbd5e1;
+  white-space: nowrap;
+}
+
+.btn-copy-fix-prompt {
+  background: rgba(6, 182, 212, 0.18) !important;
+  border-color: rgba(56, 189, 248, 0.55) !important;
+  color: #67e8f9 !important;
+}
+
+.btn-copy-fix-prompt:hover {
+  background: rgba(6, 182, 212, 0.32) !important;
+  color: #ffffff !important;
+}
+
+@media (max-width: 520px) {
+  .ai-guide-6grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

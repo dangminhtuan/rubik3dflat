@@ -188,13 +188,16 @@ export function parseMoveNotation(text) {
   };
 }
 
-/** Generate a clean, copy-ready prompt for Vision AI to read real Rubik photos into JSON. */
-export function getAiCubePrompt(lang = 'vi') {
+/**
+ * Generate a clean, copy-ready prompt for Vision AI to read real Rubik photos.
+ * Encourages a scratchpad 9/9 count check first, then outputs final JSON in a fenced ```json code block.
+ */
+export function getAiCubePrompt(lang = 'vi', mode = '6photo') {
+  const is6 = mode !== '2photo';
+
   if (lang === 'vi') {
-    return [
-      'Hãy đọc màu của tất cả các ô trên khối Rubik 3x3 trong ảnh tôi gửi và trả về DUY NHẤT 1 khối JSON.',
-      '',
-      'QUY ƯỚC MÃ MÀU (CHỈ DÙNG ĐÚNG 6 CHỮ CÁI SAU):',
+    const commonRules = [
+      'QUY ƯỚC MÃ MÀU (CHỈ DÙNG ĐÚNG 6 CHỮ CÁI):',
       '- Y = Vàng (Yellow)',
       '- W = Trắng (White)',
       '- G = Xanh Lá (Green)',
@@ -202,12 +205,41 @@ export function getAiCubePrompt(lang = 'vi') {
       '- R = Đỏ (Red)',
       '- O = Cam (Orange)',
       '',
-      'CÁCH ĐỌC MỖI MẶT (KHÔNG TỰ XOAY TRONG ĐẦU, ĐỌC ĐÚNG NHƯ NHÌN THẤY):',
-      '- Mỗi mặt là mảng 3 chuỗi, mỗi chuỗi 3 ký tự từ trái sang phải, từ hàng trên xuống hàng dưới.',
-      '- Riêng mặt đỉnh nghiêng hình thoi (top): hàng 1 đi dọc cạnh trên-phải (từ đỉnh trên cùng sang góc phải), hàng 3 đi dọc cạnh dưới-trái (chạm mặt left).',
-      '- Tự kiểm tra lại trước khi trả lời: mỗi chữ Y, W, G, B, R, O phải xuất hiện đúng 9 lần (tổng 54 ô), mỗi ô tâm xuất hiện đúng ở vị trí giữa.',
+      'QUY TRÌNH BẮT BUỘC:',
+      '1. Đọc kỹ từng ô trên ảnh (soi kỹ ánh sáng/bóng đổ: Trắng trong bóng tối dễ nhầm Xanh Dương/Vàng, Đỏ dễ nhầm Cam).',
+      '2. Bên ngoài thẻ code, tự viết nháp bước kiểm đếm số lần xuất hiện của từng chữ (Y=?, W=?, G=?, B=?, R=?, O=?). Nếu chữ nào chưa đúng 9, hãy nhìn lại ảnh và sửa cho đến khi CẢ 6 CHỮ ĐỀU BẰNG 9.',
+      '3. Cuối câu trả lời, xuất DUY NHẤT 1 khối JSON hoàn chỉnh nằm trong thẻ code Markdown ```json ... ``` (không chèn comment hay chữ thừa vào bên trong thẻ code) để tôi bấm nút Copy 1 chạm là dán được ngay.',
+    ];
+
+    if (is6) {
+      return [
+        'Hãy đọc màu của tất cả 54 ô trên 6 ảnh chụp thẳng mặt khối Rubik 3x3 mà tôi gửi theo thứ tự: Ảnh 1 Trên (tâm Vàng), Ảnh 2 Trước (tâm Lá), Ảnh 3 Phải (tâm Cam), Ảnh 4 Sau (tâm Dương), Ảnh 5 Trái (tâm Đỏ), Ảnh 6 Dưới (tâm Trắng).',
+        '',
+        ...commonRules,
+        '',
+        'Đọc từng mặt từ trái sang phải, từ hàng trên xuống hàng dưới (mỗi mặt là mảng 3 chuỗi, mỗi chuỗi 3 ký tự). Xuất đúng mẫu JSON sau vào trong thẻ ```json ... ```:',
+        '```json',
+        '{',
+        '  "top":    ["YYY", "YYY", "YYY"],',
+        '  "front":  ["GGG", "GGG", "GGG"],',
+        '  "right":  ["OOO", "OOO", "OOO"],',
+        '  "back":   ["BBB", "BBB", "BBB"],',
+        '  "left":   ["RRR", "RRR", "RRR"],',
+        '  "bottom": ["WWW", "WWW", "WWW"]',
+        '}',
+        '```',
+      ].join('\n');
+    }
+
+    return [
+      'Hãy đọc màu tất cả 54 ô trên 2 ảnh chụp góc chéo khối Rubik 3x3 (Ảnh 1 thấy 3 tâm Vàng-Lá-Cam; Ảnh 2 lật ngược thấy 3 tâm Trắng-Đỏ-Dương).',
       '',
-      'TRƯỜNG HỢP 1 — Nếu tôi gửi 2 ẢNH CHỤP GÓC CHÉO (Ảnh 1 tâm Vàng-Lá-Cam, Ảnh 2 tâm Trắng-Đỏ-Dương), xuất đúng mẫu JSON:',
+      ...commonRules,
+      '- Không tự xoay mặt trong đầu: đọc đúng như nhìn thấy trên ảnh từ trái qua phải, từ trên xuống dưới.',
+      '- Riêng mặt đỉnh nghiêng hình thoi (top): hàng 1 đi dọc cạnh trên-phải (từ đỉnh trên cùng sang góc phải), hàng 3 đi dọc cạnh dưới-trái (chạm mặt left).',
+      '',
+      'Xuất đúng mẫu JSON sau vào trong thẻ ```json ... ``` ở cuối câu trả lời:',
+      '```json',
       '{',
       '  "photo1": {',
       '    "top":   ["YYY", "YYY", "YYY"],',
@@ -220,8 +252,28 @@ export function getAiCubePrompt(lang = 'vi') {
       '    "right": ["BBB", "BBB", "BBB"]',
       '  }',
       '}',
+      '```',
+    ].join('\n');
+  }
+
+  const commonRulesEn = [
+    'COLOR CODES (USE ONLY THESE 6 LETTERS):',
+    '- Y = Yellow, W = White, G = Green, B = Blue, R = Red, O = Orange',
+    '',
+    'MANDATORY STEPS:',
+    '1. Read every sticker carefully (watch out for shadows/glare: White in shadow vs Blue/Yellow, Red vs Orange).',
+    '2. Outside the code block, write a quick scratchpad count for all 6 letters (Y=?, W=?, G=?, B=?, R=?, O=?). If any color is not 9, re-check the photos until ALL 6 EQUAL 9.',
+    '3. At the very end, output ONLY ONE clean, valid JSON inside a Markdown ```json ... ``` code block (no comments or extra prose inside the code block) so I can copy it with 1 click.',
+  ];
+
+  if (is6) {
+    return [
+      'Read all 54 stickers from the 6 straight-on face photos I send in order: 1. Top (Yellow center), 2. Front (Green center), 3. Right (Orange center), 4. Back (Blue center), 5. Left (Red center), 6. Bottom (White center).',
       '',
-      'TRƯỜNG HỢP 2 — Nếu tôi gửi 6 ẢNH CHỤP THẲNG TỪNG MẶT (cầm Vàng trên, Trắng dưới), xuất đúng mẫu JSON:',
+      ...commonRulesEn,
+      '',
+      'Read each face top-to-bottom, left-to-right (array of 3 strings, 3 letters each). Output this exact schema inside ```json ... ```:',
+      '```json',
       '{',
       '  "top":    ["YYY", "YYY", "YYY"],',
       '  "front":  ["GGG", "GGG", "GGG"],',
@@ -230,21 +282,19 @@ export function getAiCubePrompt(lang = 'vi') {
       '  "left":   ["RRR", "RRR", "RRR"],',
       '  "bottom": ["WWW", "WWW", "WWW"]',
       '}',
+      '```',
     ].join('\n');
   }
 
   return [
-    'Read every sticker color on the 3x3 Rubik\'s Cube in my photos and reply with ONLY ONE valid JSON block.',
+    'Read all 54 stickers from my 2 isometric Rubik\'s Cube photos (Photo 1 centers Y/G/O, Photo 2 flipped centers W/R/B).',
     '',
-    'COLOR CODES (USE ONLY THESE 6 LETTERS):',
-    '- Y = Yellow, W = White, G = Green, B = Blue, R = Red, O = Orange',
-    '',
-    'HOW TO READ EACH FACE (DO NOT MENTALLY ROTATE, READ AS SEEN IN PHOTO):',
-    '- Each face is an array of 3 strings (top row to bottom row, left to right, 3 letters each).',
+    ...commonRulesEn,
+    '- Do NOT mentally rotate any face — read directly as seen in the photo (top-to-bottom, left-to-right).',
     '- For the tilted diamond top face: row 1 follows the top-right edge (top corner to right corner), down to row 3 along the bottom-left edge touching the left face.',
-    '- Double-check before replying: Y, W, G, B, R, O must each appear exactly 9 times (54 stickers total).',
     '',
-    'OPTION A — If I send 2 ISOMETRIC PHOTOS (Photo 1 centers Y/G/O, Photo 2 centers W/R/B):',
+    'Output this exact schema inside ```json ... ``` at the very end:',
+    '```json',
     '{',
     '  "photo1": {',
     '    "top":   ["YYY", "YYY", "YYY"],',
@@ -257,16 +307,60 @@ export function getAiCubePrompt(lang = 'vi') {
     '    "right": ["BBB", "BBB", "BBB"]',
     '  }',
     '}',
-    '',
-    'OPTION B — If I send 6 STRAIGHT FACE PHOTOS (Yellow on Top, White on Bottom):',
-    '{',
-    '  "top":    ["YYY", "YYY", "YYY"],',
-    '  "front":  ["GGG", "GGG", "GGG"],',
-    '  "right":  ["OOO", "OOO", "OOO"],',
-    '  "back":   ["BBB", "BBB", "BBB"],',
-    '  "left":   ["RRR", "RRR", "RRR"],',
-    '  "bottom": ["WWW", "WWW", "WWW"]',
-    '}',
+    '```',
+  ].join('\n');
+}
+
+/**
+ * Build a targeted follow-up prompt telling the AI exact math errors detected in its previous JSON.
+ */
+export function buildAiFixPrompt(validation, colorNameFn, lang = 'vi') {
+  const counts = validation?.counts || {};
+  const keys = ['U', 'F', 'R', 'B', 'L', 'D'];
+  const toLetter = { U: 'Y', F: 'G', R: 'O', B: 'B', L: 'R', D: 'W' };
+  const over = keys.filter(k => (counts[k] || 0) > 9).map(k => `${colorNameFn(k)} (${toLetter[k]}=${counts[k]}/9)`);
+  const under = keys.filter(k => (counts[k] || 0) < 9).map(k => `${colorNameFn(k)} (${toLetter[k]}=${counts[k]}/9)`);
+
+  if (lang === 'vi') {
+    let issue;
+    if (validation?.code === 'count_mismatch') {
+      issue = `Số lượng ô màu đang bị sai — Dư: ${over.join(', ') || 'không'} | Thiếu: ${under.join(', ') || 'không'}.`;
+    } else if (validation?.code === 'invalid_pieces') {
+      issue = 'Có mảnh góc hoặc cạnh bất khả thi/trùng màu.';
+    } else if (validation?.code === 'corner_twist') {
+      issue = '1 viên góc đang bị đọc sai chiều 3 màu (lỗi xoay góc vật lý).';
+    } else if (validation?.code === 'edge_flip') {
+      issue = '1 viên cạnh bị đọc ngược 2 màu (lỗi lật cạnh).';
+    } else if (validation?.code === 'parity') {
+      issue = 'Có 2 viên cạnh hoặc 2 viên góc bị đọc đổi chỗ cho nhau (lỗi parity).';
+    } else {
+      issue = 'Thế cờ vừa rồi chưa khớp tâm hoặc chưa hợp lệ vật lý.';
+    }
+
+    return [
+      `JSON bạn vừa trả bị lỗi kiểm tra toán học: ${issue}`,
+      'Hãy nhìn kỹ lại ảnh (đặc biệt các ô bị bóng đổ, chói sáng giữa Trắng/Vàng/Xanh Dương và Đỏ/Cam), tự đếm lại bên ngoài đến khi mỗi mã Y, W, G, B, R, O đủ đúng 9/9, rồi trả lại DUY NHẤT JSON đã sửa trong thẻ code ```json ... ``` ở cuối.',
+    ].join('\n');
+  }
+
+  let issueEn;
+  if (validation?.code === 'count_mismatch') {
+    issueEn = `Sticker count mismatch — Over: ${over.join(', ') || 'none'} | Under: ${under.join(', ') || 'none'}.`;
+  } else if (validation?.code === 'invalid_pieces') {
+    issueEn = 'Impossible or duplicate corner/edge piece colors detected.';
+  } else if (validation?.code === 'corner_twist') {
+    issueEn = 'Physical corner twist error (one corner\'s 3 colors are cycled incorrectly).';
+  } else if (validation?.code === 'edge_flip') {
+    issueEn = 'Physical edge flip error (one edge\'s 2 colors are swapped).';
+  } else if (validation?.code === 'parity') {
+    issueEn = 'Permutation parity error (two pieces appear swapped).';
+  } else {
+    issueEn = 'Center mismatch or physically unsolvable sticker layout.';
+  }
+
+  return [
+    `Your previous JSON failed validation: ${issueEn}`,
+    'Please inspect the photos closely (check shadows/glare between White/Yellow/Blue and Red/Orange), recount until Y, W, G, B, R, O are all 9/9, and reply with the corrected JSON inside a ```json ... ``` code block at the end.',
   ].join('\n');
 }
 
@@ -370,11 +464,11 @@ export function parseCubeJson(rawText) {
     return { ok: true, faceletStr: mapped, validation, autoFixedOrientation: false, schema: 'raw54', usedRealColors: isColorMode };
   }
 
-  // Trích xuất khối JSON từ tin nhắn có lẫn text hoặc ```json ... ```
+  // Trích xuất khối JSON từ tin nhắn có lẫn text hoặc ```json ... ``` (ưu tiên khối cuối cùng nếu AI sửa lại)
   let jsonCandidate = trimmed;
-  const fenceMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  if (fenceMatch && fenceMatch[1].includes('{')) {
-    jsonCandidate = fenceMatch[1].trim();
+  const fenceMatches = [...trimmed.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)].filter(m => m[1] && m[1].includes('{'));
+  if (fenceMatches.length > 0) {
+    jsonCandidate = fenceMatches[fenceMatches.length - 1][1].trim();
   } else {
     const firstBrace = trimmed.indexOf('{');
     const lastBrace = trimmed.lastIndexOf('}');
@@ -387,7 +481,13 @@ export function parseCubeJson(rawText) {
   try {
     obj = JSON.parse(jsonCandidate);
   } catch (e) {
-    return { ok: false, errorType: 'json_syntax' };
+    // Khử các dấu escape Markdown như \[ \] \{ \} khi copy trực tiếp từ khung chat
+    try {
+      const cleaned = jsonCandidate.replace(/\\([\[\]{}])/g, '$1');
+      obj = JSON.parse(cleaned);
+    } catch (e2) {
+      return { ok: false, errorType: 'json_syntax' };
+    }
   }
 
   if (!obj || typeof obj !== 'object') {

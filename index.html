@@ -434,10 +434,56 @@
         </div>
       </div>
 
-      <!-- TAB 3: IMPORT TỪ VISION AI (JSON + 2 HÌNH MẪU GÓC CHỤP) -->
+      <!-- TAB 3: IMPORT TỪ VISION AI (JSON + HÌNH MẪU GÓC CHỤP) -->
       <div id="cube-input-json-tab" class="cube-modal-body" style="display: none;">
+        <!-- Chọn kiểu chụp: 6 ảnh thẳng mặt (Chuẩn ~99%) vs 2 ảnh góc chéo (Nhanh) -->
+        <div class="cube-input-toolbar">
+          <div class="toolbar-group">
+            <span class="toolbar-lbl" data-i18n="modal_json_capture_label">Kiểu chụp:</span>
+            <button type="button" id="btn-json-mode-6photo" class="mini-pill-btn active" data-i18n="modal_json_mode_6photo">🎯 6 Ảnh Thẳng Mặt (Chuẩn nhất)</button>
+            <button type="button" id="btn-json-mode-2photo" class="mini-pill-btn" data-i18n="modal_json_mode_2photo">⚡ 2 Ảnh Góc Chéo (Nhanh)</button>
+          </div>
+        </div>
+
+        <!-- Sơ đồ 6 ảnh chụp thẳng mặt (Mặc định) -->
+        <div id="ai-guide-6photo" class="ai-photo-guide">
+          <div class="ai-guide-6grid">
+            <div class="ai-6face-card">
+              <span class="ai-6face-top-cue" style="--cue:#2563EB" data-i18n="modal_json_cue_U">↑ Dương</span>
+              <div class="ai-6face-swatch" style="--face:#FDE047"><span></span><span></span><span></span><span></span><span class="c-dot" style="color:#0f172a">U</span><span></span><span></span><span></span><span></span></div>
+              <span class="ai-6face-label" data-i18n="modal_json_6f_U">1. Trên</span>
+            </div>
+            <div class="ai-6face-card">
+              <span class="ai-6face-top-cue" style="--cue:#FDE047" data-i18n="modal_json_cue_side">↑ Vàng</span>
+              <div class="ai-6face-swatch" style="--face:#22C55E"><span></span><span></span><span></span><span></span><span class="c-dot">F</span><span></span><span></span><span></span><span></span></div>
+              <span class="ai-6face-label" data-i18n="modal_json_6f_F">2. Trước</span>
+            </div>
+            <div class="ai-6face-card">
+              <span class="ai-6face-top-cue" style="--cue:#FDE047" data-i18n="modal_json_cue_side">↑ Vàng</span>
+              <div class="ai-6face-swatch" style="--face:#FF8C00"><span></span><span></span><span></span><span></span><span class="c-dot" style="color:#0f172a">R</span><span></span><span></span><span></span><span></span></div>
+              <span class="ai-6face-label" data-i18n="modal_json_6f_R">3. Phải</span>
+            </div>
+            <div class="ai-6face-card">
+              <span class="ai-6face-top-cue" style="--cue:#FDE047" data-i18n="modal_json_cue_side">↑ Vàng</span>
+              <div class="ai-6face-swatch" style="--face:#2563EB"><span></span><span></span><span></span><span></span><span class="c-dot">B</span><span></span><span></span><span></span><span></span></div>
+              <span class="ai-6face-label" data-i18n="modal_json_6f_B">4. Sau</span>
+            </div>
+            <div class="ai-6face-card">
+              <span class="ai-6face-top-cue" style="--cue:#FDE047" data-i18n="modal_json_cue_side">↑ Vàng</span>
+              <div class="ai-6face-swatch" style="--face:#C8102E"><span></span><span></span><span></span><span></span><span class="c-dot">L</span><span></span><span></span><span></span><span></span></div>
+              <span class="ai-6face-label" data-i18n="modal_json_6f_L">5. Trái</span>
+            </div>
+            <div class="ai-6face-card">
+              <span class="ai-6face-top-cue" style="--cue:#22C55E" data-i18n="modal_json_cue_D">↑ Lá</span>
+              <div class="ai-6face-swatch" style="--face:#FFFFFF"><span></span><span></span><span></span><span></span><span class="c-dot" style="color:#0f172a">D</span><span></span><span></span><span></span><span></span></div>
+              <span class="ai-6face-label" data-i18n="modal_json_6f_D">6. Dưới</span>
+            </div>
+          </div>
+          <div class="ai-photo-caption" data-i18n="modal_json_6photo_caption">Chụp thẳng góc 6 mặt theo đúng chiều mép trên ↑ (AI đọc chuẩn ~99%), rồi gửi cả 6 ảnh kèm Prompt dưới đây.</div>
+        </div>
+
         <!-- 2 Hình mẫu góc chụp chuẩn 3D -->
-        <div class="ai-photo-guide">
+        <div id="ai-guide-2photo" class="ai-photo-guide" style="display: none;">
           <div class="ai-photo-cards-row">
             <div class="ai-photo-card">
               <div class="ai-photo-card-title" data-i18n="modal_json_photo1_title">📸 Ảnh 1: Vàng · Lá · Cam</div>
@@ -530,7 +576,10 @@
         <div id="json-validation-msg" class="cube-input-validation status-warn"></div>
 
         <div class="cube-modal-footer">
-          <button type="button" id="btn-json-to-paint" class="btn-action" disabled data-i18n="modal_json_to_paint">🎨 Mở trên lưới 6 mặt</button>
+          <div class="footer-left-actions">
+            <button type="button" id="btn-copy-ai-fix-prompt" class="btn-action btn-copy-fix-prompt" style="display: none;" data-i18n="modal_json_copy_fix">🔁 Copy lệnh bắt AI soi lại</button>
+            <button type="button" id="btn-json-to-paint" class="btn-action" disabled data-i18n="modal_json_to_paint">🎨 Mở trên lưới 6 mặt</button>
+          </div>
           <button type="button" id="btn-apply-json" class="btn-action primary btn-apply-cube" disabled data-i18n="modal_json_apply">🚀 Nạp & Tập Giải Ngay</button>
         </div>
       </div>
