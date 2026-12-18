@@ -74,6 +74,7 @@ export class RadialDartboard {
     this.lastClickTime = 0;
     this.animationMode = 'liquid';
     this._animSeq = 0;
+    this._currentViewAngle = 0;
     this.liquidRunning = false;
     this._liquidHold = false;
     this._liquidTargetSig = null;
@@ -93,6 +94,17 @@ export class RadialDartboard {
     this.animationMode = (mode === 'rotate') ? 'rotate' : 'liquid';
   }
 
+  /** Xoay mượt bản đồ Hướng Tâm theo đường góc ngắn nhất (0, 90, 180, 270 độ) */
+  setViewRotation(targetDeg) {
+    const target = Number(targetDeg) || 0;
+    const delta = (((target - (this._currentViewAngle || 0)) % 360) + 540) % 360 - 180;
+    this._currentViewAngle = (this._currentViewAngle || 0) + delta;
+    if (this.svg) {
+      this.svg.style.transform = `rotate(${this._currentViewAngle}deg)`;
+    }
+    return this._currentViewAngle;
+  }
+
   initCanvas() {
     this._ringCache = {};
     if (this.currentAnim) {
@@ -104,7 +116,8 @@ export class RadialDartboard {
 
     this.svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     this.svg.setAttribute('viewBox', '0 0 540 540');
-    this.svg.setAttribute('class', 'w-full h-full select-none');
+    this.svg.setAttribute('class', 'w-full h-full select-none dartboard-svg');
+    this.svg.style.transform = `rotate(${this._currentViewAngle || 0}deg)`;
     this.container.appendChild(this.svg);
 
     // Filter neon glow & liquid stream glow
@@ -170,7 +183,120 @@ export class RadialDartboard {
     this.animGroup.setAttribute('class', 'pointer-events-none');
     this.svg.appendChild(this.animGroup);
 
+    // Nhóm làm nổi các ô thuộc viên đang giải
+    this.focusGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    this.focusGroup.setAttribute('class', 'pointer-events-none focus-svg-group');
+    this.svg.appendChild(this.focusGroup);
+
     this.computeAndRenderGeometry();
+    this.setFocusStickers(this._focusStickers || [], this._focusTargetStickers || []);
+  }
+
+  /** Làm nổi các ô thuộc viên mục tiêu (◆ + viền kép) & ô đích (+ + viền kép nét đứt) trên bản đồ Hướng Tâm */
+  setFocusStickers(stickers, targetStickers = []) {
+    this._focusStickers = Array.isArray(stickers) ? stickers : [];
+    this._focusTargetStickers = Array.isArray(targetStickers) ? targetStickers : [];
+    if (!this.focusGroup) return;
+    this.focusGroup.innerHTML = '';
+    if (!this.cellMeta || (this._focusStickers.length === 0 && this._focusTargetStickers.length === 0)) return;
+
+    const SVG_NS = 'http://www.w3.org/2000/svg';
+    const targetKeySet = new Set(this._focusTargetStickers.map((t) => `${t.face}${t.idx}`));
+    const sourceKeySet = new Set(this._focusStickers.map((s) => `${s.face}${s.idx}`));
+
+    for (const { face, idx, color, phase } of this._focusTargetStickers) {
+      const meta = this.cellMeta[face]?.[idx];
+      if (!meta || !meta.pathD) continue;
+      const strokeColor = color || '#34d399';
+      const delayStr = phase ? `-${(phase * 0.18).toFixed(2)}s` : '';
+
+      const bgOutline = document.createElementNS(SVG_NS, 'path');
+      bgOutline.setAttribute('d', meta.pathD);
+      bgOutline.setAttribute('fill', 'none');
+      bgOutline.setAttribute('stroke', '#070b14');
+      bgOutline.setAttribute('stroke-width', '5.6');
+      bgOutline.setAttribute('stroke-opacity', '0.88');
+      bgOutline.setAttribute('stroke-linejoin', 'round');
+      this.focusGroup.appendChild(bgOutline);
+
+      const p = document.createElementNS(SVG_NS, 'path');
+      p.setAttribute('d', meta.pathD);
+      p.setAttribute('fill', strokeColor);
+      p.setAttribute('fill-opacity', '0.20');
+      p.setAttribute('stroke', strokeColor);
+      p.setAttribute('stroke-width', '2.8');
+      p.setAttribute('stroke-dasharray', '6 3.5');
+      p.setAttribute('stroke-linejoin', 'round');
+      p.setAttribute('class', 'focus-cell-outline focus-target-outline');
+      if (delayStr) p.style.animationDelay = delayStr;
+      this.focusGroup.appendChild(p);
+
+      if (Number.isFinite(meta.cx) && Number.isFinite(meta.cy)) {
+        const cx = meta.cx + (sourceKeySet.has(`${face}${idx}`) ? 7 : 0);
+        const cy = meta.cy;
+
+        const pill = document.createElementNS(SVG_NS, 'circle');
+        pill.setAttribute('cx', cx.toFixed(1));
+        pill.setAttribute('cy', cy.toFixed(1));
+        pill.setAttribute('r', '10.5');
+        pill.setAttribute('fill', 'rgba(7, 11, 20, 0.80)');
+        pill.setAttribute('stroke', strokeColor);
+        pill.setAttribute('stroke-width', '1.5');
+        this.focusGroup.appendChild(pill);
+
+        const plus = document.createElementNS(SVG_NS, 'path');
+        plus.setAttribute('d', `M ${(cx - 5.5).toFixed(1)} ${cy.toFixed(1)} H ${(cx + 5.5).toFixed(1)} M ${cx.toFixed(1)} ${(cy - 5.5).toFixed(1)} V ${(cy + 5.5).toFixed(1)}`);
+        plus.setAttribute('fill', 'none');
+        plus.setAttribute('stroke', strokeColor);
+        plus.setAttribute('stroke-width', '2.6');
+        plus.setAttribute('stroke-linecap', 'round');
+        plus.setAttribute('class', 'focus-cell-outline focus-target-outline');
+        if (delayStr) plus.style.animationDelay = delayStr;
+        this.focusGroup.appendChild(plus);
+      }
+    }
+
+    for (const { face, idx, color, phase } of this._focusStickers) {
+      const meta = this.cellMeta[face]?.[idx];
+      if (!meta || !meta.pathD) continue;
+      const srcColor = color || '#fef08a';
+      const delayStr = phase ? `-${(phase * 0.18).toFixed(2)}s` : '';
+
+      const bgOutline = document.createElementNS(SVG_NS, 'path');
+      bgOutline.setAttribute('d', meta.pathD);
+      bgOutline.setAttribute('fill', 'none');
+      bgOutline.setAttribute('stroke', '#070b14');
+      bgOutline.setAttribute('stroke-width', '6.0');
+      bgOutline.setAttribute('stroke-opacity', '0.90');
+      bgOutline.setAttribute('stroke-linejoin', 'round');
+      this.focusGroup.appendChild(bgOutline);
+
+      const p = document.createElementNS(SVG_NS, 'path');
+      p.setAttribute('d', meta.pathD);
+      p.setAttribute('fill', 'none');
+      p.setAttribute('stroke', srcColor);
+      p.setAttribute('stroke-width', '3.2');
+      p.setAttribute('stroke-linejoin', 'round');
+      p.setAttribute('class', 'focus-cell-outline');
+      if (delayStr) p.style.animationDelay = delayStr;
+      this.focusGroup.appendChild(p);
+
+      if (Number.isFinite(meta.cx) && Number.isFinite(meta.cy)) {
+        const cx = meta.cx + (targetKeySet.has(`${face}${idx}`) ? -7 : 0);
+        const cy = meta.cy;
+        const r = 7.8;
+
+        const diamond = document.createElementNS(SVG_NS, 'polygon');
+        diamond.setAttribute('points', `${cx.toFixed(1)},${(cy - r).toFixed(1)} ${(cx + r).toFixed(1)},${cy.toFixed(1)} ${cx.toFixed(1)},${(cy + r).toFixed(1)} ${(cx - r).toFixed(1)},${cy.toFixed(1)}`);
+        diamond.setAttribute('fill', srcColor);
+        diamond.setAttribute('stroke', '#070b14');
+        diamond.setAttribute('stroke-width', '2.5');
+        diamond.setAttribute('stroke-linejoin', 'round');
+        diamond.setAttribute('class', 'focus-cell-outline');
+        if (delayStr) diamond.style.animationDelay = delayStr;
+        this.focusGroup.appendChild(diamond);
+      }
+    }
   }
 
   handleClick(move) {
@@ -922,7 +1048,7 @@ export class RadialDartboard {
         pipes.push({ from: i, d: this._pipePath(c.meta, cells[(i + 1) % N].meta) });
       });
 
-      return { N, cells, s1, vols, X, T, pipes };
+      return { N, cells, s1, vols, X, T, pipes, adjNext };
     });
 
     const result = rings.some((r) => !r) ? null : rings;
@@ -971,6 +1097,8 @@ export class RadialDartboard {
     const seq = ++this._animSeq;
     const crestCache = {};
     const crestOf = (c) => crestCache[c] || (crestCache[c] = blendHexWithWhite(c, 0.4));
+    const softCrestCache = {};
+    const softCrestOf = (c) => softCrestCache[c] || (softCrestCache[c] = blendHexWithWhite(c, 0.22));
 
     const states = rings.map((ring, rIdx) => {
       const N = ring.N;
@@ -996,6 +1124,46 @@ export class RadialDartboard {
         this.liquidFillGroup.appendChild(fill);
         return g;
       });
+
+      // Vệt dòng chảy mảnh chạy dọc theo các ngăn kề nhau (thấy rõ hướng trôi kể cả khi các ô đồng màu)
+      const streaks = [];
+      if (!isLite) {
+        const adj = ring.adjNext || [];
+        const allClosed = adj.length === N && adj.every(Boolean);
+        const buildStreakPath = (indices, closed) => {
+          const dStr = indices.map((idx, k) => {
+            const m = ring.cells[idx].meta;
+            return `${k === 0 ? 'M' : 'L'} ${m.cx.toFixed(1)} ${m.cy.toFixed(1)}`;
+          }).join(' ') + (closed ? ' Z' : '');
+          const sp = document.createElementNS(svgNS, 'path');
+          sp.setAttribute('d', dStr);
+          sp.setAttribute('fill', 'none');
+          sp.setAttribute('stroke', '#ffffff');
+          sp.setAttribute('stroke-width', N === 8 ? '2.4' : '1.9');
+          sp.setAttribute('stroke-dasharray', N === 8 ? '9 14' : '7 15');
+          sp.setAttribute('stroke-linecap', 'round');
+          sp.setAttribute('opacity', '0');
+          this.animGroup.appendChild(sp);
+          streaks.push(sp);
+        };
+
+        if (allClosed) {
+          buildStreakPath(Array.from({ length: N }, (_, i) => i), true);
+        } else {
+          const breakIdx = adj.findIndex((ok) => !ok);
+          const start = breakIdx >= 0 ? (breakIdx + 1) % N : 0;
+          let run = [];
+          for (let stepIdx = 0; stepIdx < N; stepIdx++) {
+            const idx = (start + stepIdx) % N;
+            run.push(idx);
+            if (!adj[idx]) {
+              if (run.length >= 2) buildStreakPath(run, false);
+              run = [];
+            }
+          }
+          if (run.length >= 2) buildStreakPath(run, false);
+        }
+      }
 
       const pipes = ring.pipes.map((p) => {
         const wrap = document.createElementNS(svgNS, 'g');
@@ -1028,26 +1196,65 @@ export class RadialDartboard {
         return { from: p.from, wrap, water, shine };
       });
 
-      return { ring, N, s, colors, Xt, grads, pipes };
+      return { ring, N, s, colors, Xt, grads, pipes, streaks };
     });
 
-    // Gợn xoáy nhẹ ở ô tâm mặt đang xoay
+    // Xoáy nước 3 cánh có hướng quay tại ô tâm mặt đang xoay + gợn sóng đồng màu
     const ripples = [];
+    let vortex = null;
     if (!isLite && face !== 'D') {
       const cm = this.cellMeta[face] && this.cellMeta[face][4];
+      const ring8State = states.find((st) => st.N === 8);
       if (cm) {
-        for (let k = 0; k < 2; k++) {
-          const c = document.createElementNS(svgNS, 'circle');
-          c.setAttribute('cx', cm.cx.toFixed(2));
-          c.setAttribute('cy', cm.cy.toFixed(2));
-          c.setAttribute('r', '6');
-          c.setAttribute('fill', 'none');
-          c.setAttribute('stroke', '#ffffff');
-          c.setAttribute('stroke-width', '1.8');
-          c.setAttribute('opacity', '0');
-          this.animGroup.appendChild(c);
-          ripples.push(c);
+        if (ring8State && ring8State.ring.cells.length >= 2) {
+          const p0 = ring8State.ring.cells[0].meta;
+          const p1 = ring8State.ring.cells[1].meta;
+          const cross = (p0.cx - cm.cx) * (p1.cy - cm.cy) - (p0.cy - cm.cy) * (p1.cx - cm.cx);
+          const spinSign = (cross >= 0 ? 1 : -1) * (ring8State.s >= 0 ? 1 : -1);
+          const outerG = document.createElementNS(svgNS, 'g');
+          outerG.setAttribute('transform', `translate(${cm.cx.toFixed(1)}, ${cm.cy.toFixed(1)})`);
+          const spinG = document.createElementNS(svgNS, 'g');
+          spinG.setAttribute('opacity', '0');
+          const vr = face === 'U' ? 24 : 15.5;
+          for (let k = 0; k < 3; k++) {
+            const a0 = k * ((2 * Math.PI) / 3);
+            const a1 = a0 - spinSign * 0.48;
+            const a2 = a0 - spinSign * 1.08;
+            const x0 = 3.2 * Math.cos(a0);
+            const y0 = 3.2 * Math.sin(a0);
+            const x1 = vr * 0.62 * Math.cos(a1);
+            const y1 = vr * 0.62 * Math.sin(a1);
+            const x2 = vr * Math.cos(a2);
+            const y2 = vr * Math.sin(a2);
+            const arm = document.createElementNS(svgNS, 'path');
+            arm.setAttribute('d', `M ${x0.toFixed(1)} ${y0.toFixed(1)} Q ${x1.toFixed(1)} ${y1.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`);
+            arm.setAttribute('fill', 'none');
+            arm.setAttribute('stroke', '#ffffff');
+            arm.setAttribute('stroke-width', face === 'U' ? '2.4' : '2.0');
+            arm.setAttribute('stroke-linecap', 'round');
+            spinG.appendChild(arm);
+          }
+          const eye = document.createElementNS(svgNS, 'circle');
+          eye.setAttribute('cx', '0');
+          eye.setAttribute('cy', '0');
+          eye.setAttribute('r', '2.5');
+          eye.setAttribute('fill', '#ffffff');
+          spinG.appendChild(eye);
+          outerG.appendChild(spinG);
+          this.animGroup.appendChild(outerG);
+          vortex = { el: spinG, spinSign, totalDeg: step === 2 ? 180 : 90 };
         }
+
+        const c = document.createElementNS(svgNS, 'circle');
+        c.setAttribute('cx', cm.cx.toFixed(2));
+        c.setAttribute('cy', cm.cy.toFixed(2));
+        c.setAttribute('r', '6');
+        c.setAttribute('fill', 'none');
+        c.setAttribute('stroke', '#ffffff');
+        c.setAttribute('stroke-width', '1.6');
+        c.setAttribute('opacity', '0');
+        this.animGroup.appendChild(c);
+        ripples.push(c);
       }
     }
 
@@ -1060,7 +1267,7 @@ export class RadialDartboard {
       const phase = (now - startTime) * 0.045;
 
       states.forEach((st) => {
-        const { ring, N, s, colors, Xt, grads, pipes } = st;
+        const { ring, N, s, colors, Xt, grads, pipes, streaks } = st;
         const fr = ringFrame(ring.X, ring.vols, ring.T, Xt, e);
 
         fr.cells.forEach((segs, k) => {
@@ -1078,13 +1285,27 @@ export class RadialDartboard {
             const f = segs[q].f;
             const colA = colors[segs[q - 1].blob];
             const colB = colors[segs[q].blob];
-            if (colA === colB) continue;
+            if (colA === colB) {
+              if (!isLite) {
+                push(f - w * 0.7, colA);
+                push(f, softCrestOf(colA));
+                push(f + w * 0.7, colA);
+              }
+              continue;
+            }
             push(f - w, colA);
             if (!isLite) push(f, crestOf(s > 0 ? colA : colB));
             push(f + w, colB);
           }
           push(1, colors[segs[segs.length - 1].blob]);
           grads[k].innerHTML = html;
+        });
+
+        const streakOffset = (s > 0 ? -phase * 1.15 : phase * 1.15).toFixed(1);
+        const streakOpacity = (alpha * 0.42).toFixed(2);
+        streaks.forEach((sp) => {
+          sp.setAttribute('stroke-dashoffset', streakOffset);
+          sp.setAttribute('opacity', streakOpacity);
         });
 
         pipes.forEach((p) => {
@@ -1096,10 +1317,17 @@ export class RadialDartboard {
         });
       });
 
+      if (vortex) {
+        const rot = vortex.spinSign * vortex.totalDeg * e;
+        const sc = 0.88 + 0.16 * Math.sin(Math.PI * progress);
+        vortex.el.setAttribute('transform', `rotate(${rot.toFixed(1)}) scale(${sc.toFixed(3)})`);
+        vortex.el.setAttribute('opacity', (alpha * 0.74).toFixed(2));
+      }
+
       ripples.forEach((c, k) => {
         const ph = (progress * 1.5 + k * 0.5) % 1;
         c.setAttribute('r', (6 + ph * 18).toFixed(2));
-        c.setAttribute('opacity', ((1 - ph) * 0.5 * alpha).toFixed(2));
+        c.setAttribute('opacity', ((1 - ph) * 0.42 * alpha).toFixed(2));
       });
     };
 

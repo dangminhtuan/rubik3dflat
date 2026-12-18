@@ -49,6 +49,131 @@ const EDGE_SLOTS = [
 ];
 const VALID_EDGES = new Set(['RU', 'FU', 'LU', 'BU', 'DR', 'DF', 'DL', 'BD', 'FR', 'FL', 'BL', 'BR']);
 
+// Tọa độ 3D & 2/3 sticker mặt của đủ 8 viên góc + 12 viên cạnh (khớp 1-1 createCube)
+export const PIECE_SLOTS = {
+  // 8 corners
+  URF: { coord: { x: 1, y: 1, z: 1 }, stickers: [['U', 8], ['R', 0], ['F', 2]] },
+  UFL: { coord: { x: -1, y: 1, z: 1 }, stickers: [['U', 6], ['F', 0], ['L', 2]] },
+  ULB: { coord: { x: -1, y: 1, z: -1 }, stickers: [['U', 0], ['L', 0], ['B', 2]] },
+  UBR: { coord: { x: 1, y: 1, z: -1 }, stickers: [['U', 2], ['B', 0], ['R', 2]] },
+  DFR: { coord: { x: 1, y: -1, z: 1 }, stickers: [['D', 2], ['F', 8], ['R', 6]] },
+  DLF: { coord: { x: -1, y: -1, z: 1 }, stickers: [['D', 0], ['L', 8], ['F', 6]] },
+  DBL: { coord: { x: -1, y: -1, z: -1 }, stickers: [['D', 6], ['B', 8], ['L', 6]] },
+  DRB: { coord: { x: 1, y: -1, z: -1 }, stickers: [['D', 8], ['R', 8], ['B', 6]] },
+  // 12 edges
+  UF: { coord: { x: 0, y: 1, z: 1 }, stickers: [['U', 7], ['F', 1]] },
+  UR: { coord: { x: 1, y: 1, z: 0 }, stickers: [['U', 5], ['R', 1]] },
+  UB: { coord: { x: 0, y: 1, z: -1 }, stickers: [['U', 1], ['B', 1]] },
+  UL: { coord: { x: -1, y: 1, z: 0 }, stickers: [['U', 3], ['L', 1]] },
+  DF: { coord: { x: 0, y: -1, z: 1 }, stickers: [['D', 1], ['F', 7]] },
+  DR: { coord: { x: 1, y: -1, z: 0 }, stickers: [['D', 5], ['R', 7]] },
+  DB: { coord: { x: 0, y: -1, z: -1 }, stickers: [['D', 7], ['B', 7]] },
+  DL: { coord: { x: -1, y: -1, z: 0 }, stickers: [['D', 3], ['L', 7]] },
+  FR: { coord: { x: 1, y: 0, z: 1 }, stickers: [['F', 5], ['R', 3]] },
+  FL: { coord: { x: -1, y: 0, z: 1 }, stickers: [['F', 3], ['L', 5]] },
+  BL: { coord: { x: -1, y: 0, z: -1 }, stickers: [['B', 5], ['L', 3]] },
+  BR: { coord: { x: 1, y: 0, z: -1 }, stickers: [['B', 3], ['R', 5]] },
+};
+
+export const DEFAULT_SOURCE_COLOR = '#fef08a';
+export const DEFAULT_TARGET_COLOR = '#34d399';
+export const MULTI_FOCUS_COLORS = ['#fef08a', '#22d3ee', '#f472b6', '#c084fc'];
+export const PIECE_IDENTITY_COLOR = {
+  DF: '#fef08a', DR: '#22d3ee', BD: '#f472b6', DL: '#c084fc',
+  FU: '#fef08a', RU: '#22d3ee', BU: '#f472b6', LU: '#c084fc',
+  FR: '#fef08a', FL: '#22d3ee', BR: '#f472b6', BL: '#c084fc',
+  FRU: '#fef08a', FLU: '#22d3ee', BRU: '#f472b6', BLU: '#c084fc',
+  DFR: '#fef08a', DFL: '#22d3ee', BDR: '#f472b6', BDL: '#c084fc',
+};
+
+/**
+ * Resolve current 3D cubie coords, 2D/mirror stickers, and destination slot coordinate for a Coach focus spec.
+ */
+export function resolveFocusVisuals(rubikState, focusSpec) {
+  if (!rubikState || !rubikState.faces || !focusSpec || !Array.isArray(focusSpec.pieces) || focusSpec.pieces.length === 0) {
+    return { coords: [], stickers: [], targetSlotCoord: null, targetSlotCoords: [], targetSlotStickers: [] };
+  }
+
+  const slotEntries = Object.values(PIECE_SLOTS);
+  const coordMap = new Map();
+  const stickerMap = new Map();
+  const isMulti = focusSpec.pieces.length > 1;
+  let pieceIdx = 0;
+
+  for (const pieceColors of focusSpec.pieces) {
+    if (!Array.isArray(pieceColors) || pieceColors.length < 2) continue;
+    const targetKey = [...pieceColors].sort().join('');
+    const pieceColor = isMulti
+      ? (PIECE_IDENTITY_COLOR[targetKey] || MULTI_FOCUS_COLORS[pieceIdx % MULTI_FOCUS_COLORS.length])
+      : DEFAULT_SOURCE_COLOR;
+    const phase = isMulti
+      ? (Math.max(0, MULTI_FOCUS_COLORS.indexOf(pieceColor)) * 1.4)
+      : 0;
+    pieceIdx++;
+
+    for (const slot of slotEntries) {
+      if (slot.stickers.length !== pieceColors.length) continue;
+      const curKey = slot.stickers
+        .map(([f, idx]) => rubikState.faces[f]?.[idx] || '')
+        .sort()
+        .join('');
+      if (curKey === targetKey) {
+        const ck = `${slot.coord.x},${slot.coord.y},${slot.coord.z}`;
+        if (!coordMap.has(ck)) coordMap.set(ck, { ...slot.coord, color: pieceColor, phase });
+        for (const [f, idx] of slot.stickers) {
+          stickerMap.set(`${f}${idx}`, { face: f, idx, color: pieceColor, phase });
+        }
+        break;
+      }
+    }
+  }
+
+  const requestedSlots = [];
+  if (Array.isArray(focusSpec.targetSlots)) {
+    for (const s of focusSpec.targetSlots) {
+      if (s && !requestedSlots.includes(s)) requestedSlots.push(s);
+    }
+  }
+  if (focusSpec.targetSlot && !requestedSlots.includes(focusSpec.targetSlot)) {
+    requestedSlots.push(focusSpec.targetSlot);
+  }
+
+  const targetSlotCoordMap = new Map();
+  const targetSlotStickerMap = new Map();
+  const omitIfAlreadyAtTarget = requestedSlots.length === 1;
+
+  for (const slotName of requestedSlots) {
+    const slot = PIECE_SLOTS[slotName];
+    if (!slot) continue;
+    const tc = slot.coord;
+    const tk = `${tc.x},${tc.y},${tc.z}`;
+    if (omitIfAlreadyAtTarget && coordMap.has(tk)) continue;
+
+    const slotHomeKey = slot.stickers.map(([f]) => f).sort().join('');
+    const slotColor = isMulti
+      ? (PIECE_IDENTITY_COLOR[slotHomeKey] || DEFAULT_TARGET_COLOR)
+      : DEFAULT_TARGET_COLOR;
+    const slotPhase = isMulti
+      ? (Math.max(0, MULTI_FOCUS_COLORS.indexOf(slotColor)) * 1.4)
+      : 0;
+
+    if (!targetSlotCoordMap.has(tk)) targetSlotCoordMap.set(tk, { ...tc, color: slotColor, phase: slotPhase });
+    for (const [f, idx] of slot.stickers) {
+      targetSlotStickerMap.set(`${f}${idx}`, { face: f, idx, color: slotColor, phase: slotPhase });
+    }
+  }
+
+  const targetSlotCoords = Array.from(targetSlotCoordMap.values());
+
+  return {
+    coords: Array.from(coordMap.values()),
+    stickers: Array.from(stickerMap.values()),
+    targetSlotCoord: targetSlotCoords[0] || null,
+    targetSlotCoords,
+    targetSlotStickers: Array.from(targetSlotStickerMap.values()),
+  };
+}
+
 function permParity(arr) {
   let inv = 0;
   for (let i = 0; i < arr.length; i++) {

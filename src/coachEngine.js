@@ -280,6 +280,7 @@ function solveStage2OneCorner(cube) {
     if (isCornerSolved(s, def.name)) continue;
 
     const piece = `${colorName('D')}–${colorName(def.colors[1])}–${colorName(def.colors[2])}`;
+    const cornerFocus = { pieces: [def.colors], targetSlot: def.name, targetSlots: [def.name], swatchColors: def.colors };
     const currentSlot = findCornerSlot(s, def.colors[0], def.colors[1], def.colors[2]);
     if (['URF', 'UFL', 'ULB', 'UBR'].includes(currentSlot)) {
       const uTurn = def.uTurns[currentSlot];
@@ -298,7 +299,7 @@ function solveStage2OneCorner(cube) {
       const relationSummary = def.sexy[0] === 'R'
         ? i18n.t('rel_sexy', { count: reps })
         : i18n.t('rel_sexy_face', { face: def.sexy[0], seq: def.sexy.join(' '), count: reps });
-      return { moves, segments, relationSummary };
+      return { moves, segments, relationSummary, focus: cornerFocus };
     }
 
     if (currentSlot === def.name) {
@@ -313,7 +314,7 @@ function solveStage2OneCorner(cube) {
       const relationSummary = def.sexy[0] === 'R'
         ? i18n.t('rel_sexy', { count: reps })
         : i18n.t('rel_sexy_face', { face: def.sexy[0], seq: def.sexy.join(' '), count: reps });
-      return { moves, segments, relationSummary };
+      return { moves, segments, relationSummary, focus: cornerFocus };
     }
 
     const popSeq = POP_SEXY_BY_SLOT[currentSlot] || def.sexy;
@@ -321,11 +322,12 @@ function solveStage2OneCorner(cube) {
     return {
       moves,
       segments,
-      relationSummary: i18n.t('rel_sexy_pop', { seq: popSeq.join(' ') })
+      relationSummary: i18n.t('rel_sexy_pop', { seq: popSeq.join(' ') }),
+      focus: cornerFocus
     };
   }
 
-  return { moves, segments, relationSummary: '' };
+  return { moves, segments, relationSummary: '', focus: null };
 }
 
 // ==========================================
@@ -407,7 +409,14 @@ function solveStage3OneEdge(cube) {
       const relationSummary = face === 'F'
         ? i18n.t('rel_f2l_right', { s1: s1.join(' '), s2: s2.join(' ') })
         : i18n.t('rel_f2l_right_face', { face, s1: s1.join(' '), s2: s2.join(' ') });
-      return { moves, segments, relationSummary, formulaId: 'f2l-right' };
+      const targetSlotMap = { F: 'FR', R: 'BR', B: 'BL', L: 'FL' };
+      const focus = {
+        pieces: [[target.sideColor, target.topColor]],
+        targetSlot: targetSlotMap[face] || null,
+        targetSlots: targetSlotMap[face] ? [targetSlotMap[face]] : [],
+        swatchColors: [target.sideColor, target.topColor]
+      };
+      return { moves, segments, relationSummary, formulaId: 'f2l-right', focus };
     }
 
     const seq = LEFT_INSERT[face];
@@ -418,27 +427,37 @@ function solveStage3OneEdge(cube) {
     const relationSummary = face === 'F'
       ? i18n.t('rel_f2l_left', { s1: s1.join(' '), s2: s2.join(' ') })
       : i18n.t('rel_f2l_left_face', { face, s1: s1.join(' '), s2: s2.join(' ') });
-    return { moves, segments, relationSummary, formulaId: 'f2l-left' };
+    const targetSlotMap = { F: 'FL', R: 'FR', B: 'BR', L: 'BL' };
+    const focus = {
+      pieces: [[target.sideColor, target.topColor]],
+      targetSlot: targetSlotMap[face] || null,
+      targetSlots: targetSlotMap[face] ? [targetSlotMap[face]] : [],
+      swatchColors: [target.sideColor, target.topColor]
+    };
+    return { moves, segments, relationSummary, formulaId: 'f2l-left', focus };
   }
 
   let seq = null;
   let isLeft = false;
-  if (!(s[23] === 'F' && s[12] === 'R')) { seq = RIGHT_INSERT['F']; isLeft = false; }
-  else if (!(s[21] === 'F' && s[41] === 'L')) { seq = LEFT_INSERT['F']; isLeft = true; }
-  else if (!(s[48] === 'B' && s[14] === 'R')) { seq = LEFT_INSERT['B']; isLeft = true; }
-  else if (!(s[50] === 'B' && s[39] === 'L')) { seq = RIGHT_INSERT['B']; isLeft = false; }
+  let stuckStickers = null;
+  if (!(s[23] === 'F' && s[12] === 'R')) { seq = RIGHT_INSERT['F']; isLeft = false; stuckStickers = [s[23], s[12]]; }
+  else if (!(s[21] === 'F' && s[41] === 'L')) { seq = LEFT_INSERT['F']; isLeft = true; stuckStickers = [s[21], s[41]]; }
+  else if (!(s[48] === 'B' && s[14] === 'R')) { seq = LEFT_INSERT['B']; isLeft = true; stuckStickers = [s[48], s[14]]; }
+  else if (!(s[50] === 'B' && s[39] === 'L')) { seq = RIGHT_INSERT['B']; isLeft = false; stuckStickers = [s[50], s[39]]; }
 
-  if (!seq) return { moves, segments, relationSummary: '', formulaId: 'f2l-right' };
+  if (!seq) return { moves, segments, relationSummary: '', formulaId: 'f2l-right', focus: null };
 
   const s1 = seq.slice(0, 4);
   const s2 = seq.slice(4, 8);
   pushSeg(isLeft ? 'left-rev-sexy' : 'rev-sexy', i18n.t(isLeft ? 'seg_left_rev_sexy' : 'seg_rev_sexy'), s1, i18n.t('why_s3_pop_1'));
   pushSeg('insert-front', i18n.t('seg_insert'), s2, i18n.t('why_s3_pop_2'));
+  const focus = stuckStickers ? { pieces: [stuckStickers], targetSlot: null, swatchColors: stuckStickers } : null;
   return {
     moves,
     segments,
     relationSummary: i18n.t('rel_f2l_pop', { s1: s1.join(' '), s2: s2.join(' ') }),
-    formulaId: isLeft ? 'f2l-left' : 'f2l-right'
+    formulaId: isLeft ? 'f2l-left' : 'f2l-right',
+    focus
   };
 }
 
@@ -676,6 +695,7 @@ export class CoachEngine {
         moves: [],
         segments: [],
         relationSummary: '',
+        focus: null,
         isSolved: true,
         color: '#10b981'
       };
@@ -684,10 +704,12 @@ export class CoachEngine {
     // 1. Bước 1: Dấu cộng trắng đáy (White Cross on D)
     if (!isWhiteCross(s)) {
       let correctEdges = 0;
-      if (s[28] === 'D' && s[25] === 'F') correctEdges++;
-      if (s[32] === 'D' && s[16] === 'R') correctEdges++;
-      if (s[34] === 'D' && s[52] === 'B') correctEdges++;
-      if (s[30] === 'D' && s[43] === 'L') correctEdges++;
+      const unsolvedCrossPieces = [];
+      const unsolvedCrossSlots = [];
+      if (s[28] === 'D' && s[25] === 'F') correctEdges++; else { unsolvedCrossPieces.push(['D', 'F']); unsolvedCrossSlots.push('DF'); }
+      if (s[32] === 'D' && s[16] === 'R') correctEdges++; else { unsolvedCrossPieces.push(['D', 'R']); unsolvedCrossSlots.push('DR'); }
+      if (s[34] === 'D' && s[52] === 'B') correctEdges++; else { unsolvedCrossPieces.push(['D', 'B']); unsolvedCrossSlots.push('DB'); }
+      if (s[30] === 'D' && s[43] === 'L') correctEdges++; else { unsolvedCrossPieces.push(['D', 'L']); unsolvedCrossSlots.push('DL'); }
 
       const stageMoves = solveStage1Cross(state.cube);
 
@@ -705,6 +727,7 @@ export class CoachEngine {
           ? [{ kind: 'setup', label: '', title: '', moves: [...stageMoves], reason: i18n.t('why_cross', { count: Math.max(1, 4 - correctEdges) }) }]
           : [],
         relationSummary: i18n.t('rel_cross'),
+        focus: { pieces: unsolvedCrossPieces, targetSlot: null, targetSlots: unsolvedCrossSlots, swatchColors: [] },
         isSolved: false,
         color: '#38bdf8'
       };
@@ -727,6 +750,7 @@ export class CoachEngine {
         moves: res.moves,
         segments: res.segments,
         relationSummary: res.relationSummary,
+        focus: res.focus || null,
         isSolved: false,
         color: '#38bdf8'
       };
@@ -749,6 +773,7 @@ export class CoachEngine {
         moves: res.moves,
         segments: res.segments,
         relationSummary: res.relationSummary,
+        focus: res.focus || null,
         isSolved: false,
         color: '#38bdf8'
       };
@@ -766,6 +791,11 @@ export class CoachEngine {
         }
       }
 
+      const flipPieces = [];
+      for (const [uIdx, sideIdx] of [[1, 46], [5, 10], [7, 19], [3, 37]]) {
+        if (s[uIdx] !== 'U') flipPieces.push([s[uIdx], s[sideIdx]]);
+      }
+
       const res = solveStage4OneStep(state.cube);
 
       return {
@@ -780,6 +810,7 @@ export class CoachEngine {
         moves: res.moves,
         segments: res.segments,
         relationSummary: res.relationSummary,
+        focus: { pieces: flipPieces, targetSlot: null, swatchColors: [] },
         isSolved: false,
         color: '#38bdf8'
       };
@@ -788,6 +819,11 @@ export class CoachEngine {
     // 5. Bước 5: Khớp màu 4 cạnh đỉnh với tâm mặt bên (Sune — 1 lượt)
     if (!isYellowEdges(s)) {
       const res = solveStage5OneStep(state.cube);
+      const misEdges = [];
+      if (s[19] !== 'F') misEdges.push([s[7], s[19]]);
+      if (s[10] !== 'R') misEdges.push([s[5], s[10]]);
+      if (s[46] !== 'B') misEdges.push([s[1], s[46]]);
+      if (s[37] !== 'L') misEdges.push([s[3], s[37]]);
 
       return {
         stage: 5,
@@ -801,6 +837,7 @@ export class CoachEngine {
         moves: res.moves,
         segments: res.segments,
         relationSummary: res.relationSummary,
+        focus: { pieces: misEdges, targetSlot: null, swatchColors: [] },
         isSolved: false,
         color: '#38bdf8'
       };
@@ -809,6 +846,11 @@ export class CoachEngine {
     // 6. Bước 6: Định vị 4 góc đỉnh (Niklas — 1 lượt)
     if (!isCornersPositioned(s)) {
       const res = solveStage6OneStep(state.cube);
+      const misCorners = [];
+      if (!hasColors([s[8], s[20], s[9]], 'U', 'F', 'R')) misCorners.push([s[8], s[20], s[9]]);
+      if (!hasColors([s[6], s[18], s[38]], 'U', 'F', 'L')) misCorners.push([s[6], s[18], s[38]]);
+      if (!hasColors([s[0], s[47], s[36]], 'U', 'B', 'L')) misCorners.push([s[0], s[47], s[36]]);
+      if (!hasColors([s[2], s[45], s[11]], 'U', 'B', 'R')) misCorners.push([s[2], s[45], s[11]]);
 
       return {
         stage: 6,
@@ -822,6 +864,7 @@ export class CoachEngine {
         moves: res.moves,
         segments: res.segments,
         relationSummary: res.relationSummary,
+        focus: { pieces: misCorners, targetSlot: null, swatchColors: [] },
         isSolved: false,
         color: '#38bdf8'
       };
@@ -829,6 +872,14 @@ export class CoachEngine {
 
     // 7. Bước 7: Lật góc vàng về đích (R' D' R D — giữ trọn mạch để bảo toàn đáy)
     const res = solveStage7OrientSegments(state.cube);
+    const twistCorners = [];
+    if (s[8] !== 'U') {
+      twistCorners.push([s[8], s[20], s[9]]);
+    } else {
+      if (s[6] !== 'U') twistCorners.push([s[6], s[18], s[38]]);
+      if (s[0] !== 'U') twistCorners.push([s[0], s[47], s[36]]);
+      if (s[2] !== 'U') twistCorners.push([s[2], s[45], s[11]]);
+    }
 
     return {
       stage: 7,
@@ -842,6 +893,7 @@ export class CoachEngine {
       moves: res.moves,
       segments: res.segments,
       relationSummary: res.relationSummary,
+      focus: { pieces: twistCorners, targetSlot: null, swatchColors: [] },
       isSolved: false,
       color: '#38bdf8'
     };

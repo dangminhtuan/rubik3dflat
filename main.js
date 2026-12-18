@@ -1,12 +1,13 @@
 import './style.css';
 import confetti from 'canvas-confetti';
-import { RubikState, FACE_COLORS, FACE_NAMES, setColorPalette, getColorPalette } from './src/rubikState.js';
+import { RubikState, FACE_COLORS, FACE_NAMES, setColorPalette, getColorPalette, resolveFocusVisuals } from './src/rubikState.js';
 import { Rubik3D } from './src/rubik3d.js';
 import { ConcentricMandala } from './src/concentricMandala.js';
 import { RadialDartboard } from './src/radialDartboard.js';
 import { FormulaTrainer, FORMULAS } from './src/trainer.js';
 import { CoachEngine } from './src/coachEngine.js';
 import { CubeInputModal } from './src/cubeInputModal.js';
+import { SaveSlotsModal, saveAutoSession, loadAutoSession, clearAutoSession, formatElapsedMs } from './src/saveSlotsManager.js';
 import { sound } from './src/sound.js';
 import { i18n } from './src/i18n.js';
 
@@ -16,6 +17,7 @@ class App {
     this.moveCount = 0;
     this.timerInterval = null;
     this.timerStartTime = null;
+    this.timerElapsedMs = 0;
     this.timerRunning = false;
     this.isScrambled = false;
 
@@ -42,12 +44,17 @@ class App {
     this.tabDual = document.getElementById('tab-dual');
     this.btnSwapDual = document.getElementById('btn-swap-dual');
     this.btnDartboardAnim = document.getElementById('btn-dartboard-anim');
+    this.btnDartboardSync = document.getElementById('btn-dartboard-sync');
+    this.mainLayout = document.querySelector('.main-layout');
+    this.layoutSplitter = document.getElementById('layout-splitter');
+    this.rightPanel = document.querySelector('.right-panel');
     this.isDualSwapped = (localStorage.getItem('rubik_pref_dual_swapped') === 'true');
     this.mandalaHint = document.getElementById('mandala-hint');
 
     this.timerEl = document.getElementById('timer-display');
     this.moveCountEl = document.getElementById('move-count');
     this.btnInputCube = document.getElementById('btn-input-cube');
+    this.btnSaveSlots = document.getElementById('btn-save-slots');
     this.scrambleBtn = document.getElementById('btn-scramble');
     this.statusBadge = document.getElementById('status-badge');
 
@@ -60,6 +67,8 @@ class App {
     this.displayPopover = document.getElementById('display-popover');
     this.btnClosePopover = document.getElementById('btn-close-popover');
     this.chkRubik3D = document.getElementById('chk-rubik-3d');
+    this.chkMirrorWalls = document.getElementById('chk-mirror-walls');
+    this.chkPieceFocus = document.getElementById('chk-piece-focus');
     this.chkLabels = document.getElementById('chk-labels');
     this.chkStats = document.getElementById('chk-stats');
     this.chkMoveBar = document.getElementById('chk-move-bar');
@@ -67,16 +76,26 @@ class App {
     this.chkAutoSolve = document.getElementById('chk-auto-solve');
     this.chkFloatingTurn = document.getElementById('chk-floating-turn');
     this.chkDartboardLiquid = document.getElementById('chk-dartboard-liquid');
+    this.chkDartboardSync = document.getElementById('chk-dartboard-sync');
     this.chkRealPalette = document.getElementById('chk-real-palette');
     this.sliderAutoSpeed = document.getElementById('slider-auto-speed');
     this.speedValueBadge = document.getElementById('speed-value-badge');
-    this.speedPresetBtns = document.querySelectorAll('.speed-preset-btn');
+    this.speedPresetBtns = document.querySelectorAll('.speed-preset-btn[data-speed]');
+    this.sliderMirrorDist = document.getElementById('slider-mirror-dist');
+    this.mirrorDistBadge = document.getElementById('mirror-dist-badge');
+    this.mirrorDistPresetBtns = document.querySelectorAll('.mirror-dist-preset-btn');
+    this.splitRatioBadge = document.getElementById('split-ratio-badge');
+    this.splitPresetBtns = document.querySelectorAll('.split-preset-btn');
+    this.btnMirrorFar = document.getElementById('btn-mirror-far');
+    this.btnMirrorNear = document.getElementById('btn-mirror-near');
     this.statsBar = document.getElementById('stats-bar');
     this.quickMoveBar = document.getElementById('quick-move-bar');
 
     // Tải cấu hình hiển thị từ localStorage
     this.prefs = {
       rubik3D: localStorage.getItem('rubik_pref_rubik3d') !== 'false', // Mặc định bật (true)
+      mirrorWalls: localStorage.getItem('rubik_pref_mirror_walls') !== 'false', // Mặc định bật (true)
+      pieceFocus: localStorage.getItem('rubik_pref_piece_focus') !== 'false', // Mặc định bật (true)
       labels: localStorage.getItem('rubik_pref_labels') !== 'false',
       stats: localStorage.getItem('rubik_pref_stats') !== 'false',
       moveBar: localStorage.getItem('rubik_pref_moveBar') !== 'false',
@@ -84,8 +103,11 @@ class App {
       autoSolve: localStorage.getItem('rubik_pref_autoSolve') === 'true', // Mặc định tắt (false)
       floatingTurnGuide: localStorage.getItem('rubik_pref_floating_turn') !== 'false', // Mặc định bật (true)
       dartboardAnim: localStorage.getItem('rubik_pref_dartboard_anim') || 'liquid', // 'liquid' | 'rotate'
+      dartboardSync3D: localStorage.getItem('rubik_pref_dartboard_sync3d') !== 'false', // Mặc định bật (true)
       colorPalette: localStorage.getItem('rubik_pref_color_palette') || 'cyber', // 'cyber' | 'real'
       autoSpeed: parseFloat(localStorage.getItem('rubik_pref_auto_speed')) || 1.0,
+      mirrorDistance: Math.max(3.8, Math.min(7.5, parseFloat(localStorage.getItem('rubik_pref_mirror_dist')) || 5.15)),
+      splitRatio: Math.max(30, Math.min(72, parseFloat(localStorage.getItem('rubik_pref_split_ratio')) || 50)),
     };
 
     // Áp dụng bảng màu sớm trước khi dựng 3D/2D/Gương
@@ -152,6 +174,19 @@ class App {
     }
     if (this.chkRubik3D) this.chkRubik3D.checked = this.prefs.rubik3D;
 
+    // 0b. Tường gương trong suốt 12 ô (1 Layer)
+    if (this.rubik3D && this.rubik3D.setMirrorWallsVisible) {
+      this.rubik3D.setMirrorWallsVisible(this.prefs.mirrorWalls);
+    }
+    if (this.chkMirrorWalls) this.chkMirrorWalls.checked = this.prefs.mirrorWalls;
+
+    // 0c. Làm nổi viên đang giải (3D, Gương & 2D)
+    if (this.rubik3D && this.rubik3D.setPieceFocusVisible) {
+      this.rubik3D.setPieceFocusVisible(this.prefs.pieceFocus);
+    }
+    if (this.chkPieceFocus) this.chkPieceFocus.checked = this.prefs.pieceFocus;
+    this.syncPieceFocusUI();
+
     // 1. Nhãn chữ
     if (this.prefs.labels) {
       document.body.classList.remove('icon-only-mode');
@@ -192,18 +227,23 @@ class App {
       }
     }
 
-    // 6. Hiệu ứng hoạt họa Bản đồ Hướng Tâm ('liquid' | 'rotate')
+    // 6. Hiệu ứng hoạt họa Bản đồ Hướng Tâm & đồng bộ xoay 3D
     this.syncDartboardAnimUI();
+    this.syncDartboardOrientationUI();
 
     // 6b. Bảng màu Đời thực (WCA) vs Cyber
     if (this.chkRealPalette) {
       this.chkRealPalette.checked = (this.prefs.colorPalette === 'real');
     }
 
-    // 7. Tốc độ tự động quay
+    // 7. Tốc độ tự động quay, Khoảng cách gương 3D & Tỉ lệ chia cột
     this.setAutoSpeed(this.prefs.autoSpeed || 1.0);
+    this.syncMirrorDistanceUI(false);
+    this.applySplitRatio(this.prefs.splitRatio || 50, false);
 
     localStorage.setItem('rubik_pref_rubik3d', this.prefs.rubik3D);
+    localStorage.setItem('rubik_pref_mirror_walls', this.prefs.mirrorWalls);
+    localStorage.setItem('rubik_pref_piece_focus', this.prefs.pieceFocus);
     localStorage.setItem('rubik_pref_labels', this.prefs.labels);
     localStorage.setItem('rubik_pref_stats', this.prefs.stats);
     localStorage.setItem('rubik_pref_moveBar', this.prefs.moveBar);
@@ -211,8 +251,11 @@ class App {
     localStorage.setItem('rubik_pref_autoSolve', this.prefs.autoSolve);
     localStorage.setItem('rubik_pref_floating_turn', this.prefs.floatingTurnGuide);
     localStorage.setItem('rubik_pref_dartboard_anim', this.prefs.dartboardAnim || 'liquid');
+    localStorage.setItem('rubik_pref_dartboard_sync3d', String(this.prefs.dartboardSync3D !== false));
     localStorage.setItem('rubik_pref_color_palette', this.prefs.colorPalette || 'cyber');
     localStorage.setItem('rubik_pref_auto_speed', this.prefs.autoSpeed || 1.0);
+    localStorage.setItem('rubik_pref_mirror_dist', String(this.prefs.mirrorDistance || 5.15));
+    localStorage.setItem('rubik_pref_split_ratio', String(this.prefs.splitRatio || 50));
   }
 
   initComponents() {
@@ -234,6 +277,11 @@ class App {
       (directMove) => this.executeMove(directMove),
       (move, duration) => this.onMoveStart(move, duration)
     );
+    this.rubik3D.onFrontFaceChange = (angleDeg) => {
+      if (this.prefs?.dartboardSync3D && this.prefs?.rubik3D) {
+        this.dartboard?.setViewRotation(angleDeg);
+      }
+    };
 
     // 4. Hệ thống gợi ý & học công thức
     this.trainer = new FormulaTrainer(this.rubik3D, this.mandala, (formula, stepIdx) => {
@@ -246,6 +294,20 @@ class App {
       onApplyFacelets: (faceletStr) => this.applyCustomCubeState({ type: 'facelets', faceletStr }),
       onApplyMoves: (moves, fromSolved) => this.applyCustomCubeState({ type: 'moves', moves, fromSolved }),
       onPaletteChange: (mode) => this.setPaletteMode(mode),
+    });
+
+    // 5b. Sổ lưu nhiều thế cờ & Tự lưu phiên chơi (JSON Export/Import)
+    this.saveSlotsModal = new SaveSlotsModal({
+      getSnapshotContext: () => ({
+        facelets: this.state.cube.asString(),
+        moveCount: this.moveCount,
+        elapsedMs: this.getCurrentElapsedMs(),
+        stage: this.currentCoachAnalysis?.stage || 0,
+        stageText: this.currentCoachAnalysis?.badgeText || '',
+        defaultName: this.currentCoachAnalysis?.caseName || i18n.t('coach_solved_banner'),
+      }),
+      onLoadSnapshot: (slot) => this.loadSavedSnapshot(slot, false),
+      onToast: (msg) => this.showToast(msg),
     });
 
     // Khởi tạo đa ngôn ngữ i18n
@@ -261,6 +323,9 @@ class App {
     // Khởi tạo chế độ xem 2D (3 Vòng Tròn / Hướng Tâm / Song Song)
     const saved2DMode = localStorage.getItem('rubik_pref_2d_mode') || 'mandala';
     this.set2DViewMode(saved2DMode);
+
+    // Tự động khôi phục ván đang chơi dở nếu có
+    this.restoreAutoSaveIfAny();
   }
 
   updateLanguageUI(lang) {
@@ -347,6 +412,14 @@ class App {
       });
     }
 
+    if (this.btnSaveSlots) {
+      this.btnSaveSlots.addEventListener('click', () => {
+        if (this.langPopover) this.langPopover.style.display = 'none';
+        if (this.displayPopover) this.displayPopover.style.display = 'none';
+        if (this.saveSlotsModal) this.saveSlotsModal.open();
+      });
+    }
+
     if (this.btnInputCube) {
       this.btnInputCube.addEventListener('click', () => {
         if (this.langPopover) this.langPopover.style.display = 'none';
@@ -354,6 +427,11 @@ class App {
         if (this.cubeInputModal) this.cubeInputModal.open();
       });
     }
+
+    window.addEventListener('beforeunload', () => this.persistAutoSave());
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.persistAutoSave();
+    });
 
     if (this.scrambleBtn) {
       this.scrambleBtn.addEventListener('click', () => this.scramble());
@@ -400,6 +478,18 @@ class App {
         this.applyPreferences();
       });
     }
+    if (this.chkMirrorWalls) {
+      this.chkMirrorWalls.addEventListener('change', (e) => {
+        this.prefs.mirrorWalls = e.target.checked;
+        this.applyPreferences();
+      });
+    }
+    if (this.chkPieceFocus) {
+      this.chkPieceFocus.addEventListener('change', (e) => {
+        this.prefs.pieceFocus = e.target.checked;
+        this.applyPreferences();
+      });
+    }
     if (this.chkLabels) {
       this.chkLabels.addEventListener('change', (e) => {
         this.prefs.labels = e.target.checked;
@@ -442,6 +532,12 @@ class App {
         this.applyPreferences();
       });
     }
+    if (this.chkDartboardSync) {
+      this.chkDartboardSync.addEventListener('change', (e) => {
+        this.prefs.dartboardSync3D = e.target.checked;
+        this.applyPreferences();
+      });
+    }
     if (this.chkRealPalette) {
       this.chkRealPalette.addEventListener('change', (e) => {
         this.setPaletteMode(e.target.checked ? 'real' : 'cyber');
@@ -460,8 +556,66 @@ class App {
         });
       });
     }
+    if (this.sliderMirrorDist) {
+      this.sliderMirrorDist.addEventListener('input', (e) => {
+        this.prefs.mirrorDistance = parseFloat(e.target.value) || 5.15;
+        this.syncMirrorDistanceUI(true);
+      });
+    }
+    if (this.mirrorDistPresetBtns) {
+      this.mirrorDistPresetBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+          this.prefs.mirrorDistance = parseFloat(btn.getAttribute('data-dist')) || 5.15;
+          this.syncMirrorDistanceUI(true);
+        });
+      });
+    }
+    if (this.splitPresetBtns) {
+      this.splitPresetBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+          const pct = parseFloat(btn.getAttribute('data-split')) || 50;
+          this.applySplitRatio(pct, true);
+        });
+      });
+    }
+    if (this.layoutSplitter && this.mainLayout) {
+      let draggingSplit = false;
+      const updateDragSplit = (clientX) => {
+        const rect = this.mainLayout.getBoundingClientRect();
+        if (!rect.width) return;
+        const pct = ((clientX - rect.left) / rect.width) * 100;
+        this.applySplitRatio(pct, false);
+      };
+      this.layoutSplitter.addEventListener('mousedown', (e) => {
+        if (window.innerWidth <= 900 || !this.prefs?.rubik3D) return;
+        e.preventDefault();
+        draggingSplit = true;
+        this.layoutSplitter.classList.add('dragging');
+        document.body.classList.add('is-resizing-split');
+      });
+      window.addEventListener('mousemove', (e) => {
+        if (!draggingSplit) return;
+        updateDragSplit(e.clientX);
+      });
+      window.addEventListener('mouseup', () => {
+        if (!draggingSplit) return;
+        draggingSplit = false;
+        this.layoutSplitter.classList.remove('dragging');
+        document.body.classList.remove('is-resizing-split');
+        this.applySplitRatio(this.prefs?.splitRatio || 50, true);
+      });
+      this.layoutSplitter.addEventListener('dblclick', () => {
+        if (window.innerWidth <= 900 || !this.prefs?.rubik3D) return;
+        this.applySplitRatio(50, true);
+      });
+    }
+    if (this.rightPanel && typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(() => this.updateNarrowPanelState());
+      ro.observe(this.rightPanel);
+    }
+    window.addEventListener('resize', () => this.updateNarrowPanelState());
 
-    // Nút phóng to / thu nhỏ góc nhìn 3D
+    // Nút phóng to / thu nhỏ góc nhìn 3D & điều chỉnh khoảng cách gương nhanh
     const btnZoomIn = document.getElementById('btn-zoom-in');
     const btnZoomOut = document.getElementById('btn-zoom-out');
     if (btnZoomIn) {
@@ -469,6 +623,18 @@ class App {
     }
     if (btnZoomOut) {
       btnZoomOut.addEventListener('click', () => this.rubik3D.zoom(1.2));
+    }
+    if (this.btnMirrorFar) {
+      this.btnMirrorFar.addEventListener('click', () => {
+        this.prefs.mirrorDistance = Math.min(7.5, (this.prefs.mirrorDistance || 5.15) + 0.35);
+        this.syncMirrorDistanceUI(true);
+      });
+    }
+    if (this.btnMirrorNear) {
+      this.btnMirrorNear.addEventListener('click', () => {
+        this.prefs.mirrorDistance = Math.max(3.8, (this.prefs.mirrorDistance || 5.15) - 0.35);
+        this.syncMirrorDistanceUI(true);
+      });
     }
 
     // Nút Ghim / Lưu góc nhìn 3D tùy chỉnh
@@ -585,6 +751,13 @@ class App {
         this.toggleDartboardAnim(true);
       });
     }
+    if (this.btnDartboardSync) {
+      this.btnDartboardSync.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.prefs.dartboardSync3D = !this.prefs.dartboardSync3D;
+        this.applyPreferences();
+      });
+    }
 
     // Sự kiện chuyển đổi giữa 2 chế độ thanh đáy: Gia Sư AI vs Thư Viện Mẫu
     if (this.tabModeCoach && this.tabModeFormula) {
@@ -610,6 +783,7 @@ class App {
         if (this.btnCoachStep) this.btnCoachStep.style.display = 'inline-flex';
         if (this.btnCoachStepInline) this.btnCoachStepInline.style.display = 'none';
         this.syncThumbStepButtonUI();
+        this.syncPieceFocusUI();
       });
     }
 
@@ -793,6 +967,7 @@ class App {
       this.rubik3D.animationSpeed = this.savedNormalSpeed || 300;
       this.updateCoachUI();
     }
+    this.syncPieceFocusUI();
 
     // Kiểm tra hoàn thành
     if (this.isScrambled && this.state.isSolved()) {
@@ -806,6 +981,10 @@ class App {
         spread: 70,
         origin: { y: 0.6 }
       });
+    }
+
+    if (!this.isScrambling && !this.isAutoSolving) {
+      this.persistAutoSave();
     }
   }
 
@@ -893,6 +1072,7 @@ class App {
     if (this.btnDartboardAnim) {
       this.btnDartboardAnim.style.display = (mode === 'dartboard' || mode === 'dual') ? 'inline-flex' : 'none';
     }
+    this.syncDartboardOrientationUI();
 
     if (mode === 'dual') {
       if (this.mandalaViewportsWrapper) {
@@ -925,6 +1105,51 @@ class App {
     }
 
     localStorage.setItem('rubik_pref_2d_mode', mode);
+  }
+
+  applySplitRatio(pct, save = true) {
+    const val = Math.round(Math.max(30, Math.min(72, Number(pct) || 50)));
+    if (this.prefs) this.prefs.splitRatio = val;
+    if (this.mainLayout) {
+      this.mainLayout.style.setProperty('--split-left', `${val}%`);
+    }
+    if (this.splitRatioBadge) {
+      this.splitRatioBadge.textContent = `${val}/${100 - val}`;
+    }
+    if (this.splitPresetBtns) {
+      this.splitPresetBtns.forEach(btn => {
+        const target = parseFloat(btn.getAttribute('data-split'));
+        btn.classList.toggle('active', Math.abs(target - val) <= 2);
+      });
+    }
+    this.rubik3D?.onResize?.();
+    this.updateNarrowPanelState();
+    if (save) {
+      localStorage.setItem('rubik_pref_split_ratio', String(val));
+    }
+  }
+
+  updateNarrowPanelState() {
+    if (!this.rightPanel) return;
+    const isDesktopNarrow = window.innerWidth > 900 && this.prefs?.rubik3D !== false && this.rightPanel.clientWidth > 0 && this.rightPanel.clientWidth < 460;
+    this.rightPanel.classList.toggle('narrow-panel', isDesktopNarrow);
+  }
+
+  syncDartboardOrientationUI() {
+    const syncOn = this.prefs?.dartboardSync3D !== false;
+    const isDartboardVisible = this.current2DMode === 'dartboard' || this.current2DMode === 'dual';
+    if (this.chkDartboardSync) {
+      this.chkDartboardSync.checked = syncOn;
+    }
+    if (this.btnDartboardSync) {
+      this.btnDartboardSync.style.display = (isDartboardVisible && this.prefs?.rubik3D !== false) ? 'inline-flex' : 'none';
+      this.btnDartboardSync.classList.toggle('active', syncOn);
+      const titleKey = syncOn ? 'btn_dartboard_sync_on_title' : 'btn_dartboard_sync_off_title';
+      this.btnDartboardSync.setAttribute('data-i18n-title', titleKey);
+      this.btnDartboardSync.title = i18n.t(titleKey);
+    }
+    const targetDeg = (syncOn && this.prefs?.rubik3D !== false) ? (this.rubik3D?.getFrontViewAngle?.() || 0) : 0;
+    this.dartboard?.setViewRotation?.(targetDeg);
   }
 
   getAutoSolveDuration() {
@@ -969,6 +1194,32 @@ class App {
     }
   }
 
+  /** Đồng bộ khoảng cách 6 tấm gương giữa UI, khối 3D và localStorage */
+  syncMirrorDistanceUI(save = true) {
+    const val = Math.round(Math.max(3.8, Math.min(7.5, Number(this.prefs?.mirrorDistance) || 5.15)) * 100) / 100;
+    if (this.prefs) this.prefs.mirrorDistance = val;
+    this.rubik3D?.setMirrorDistance?.(val);
+
+    if (this.sliderMirrorDist) {
+      this.sliderMirrorDist.value = val;
+    }
+    if (this.mirrorDistBadge) {
+      this.mirrorDistBadge.textContent = val.toFixed(2);
+    }
+    if (this.mirrorDistPresetBtns) {
+      this.mirrorDistPresetBtns.forEach(btn => {
+        const d = parseFloat(btn.getAttribute('data-dist'));
+        btn.classList.toggle('active', Math.abs(d - val) < 0.08);
+      });
+    }
+    if (this.btnMirrorNear) this.btnMirrorNear.disabled = val <= 3.81;
+    if (this.btnMirrorFar) this.btnMirrorFar.disabled = val >= 7.49;
+
+    if (save) {
+      localStorage.setItem('rubik_pref_mirror_dist', String(val));
+    }
+  }
+
   scramble() {
     this.stopTimer();
     this.resetTimerDisplay();
@@ -988,6 +1239,7 @@ class App {
     this.lastPreviewedChunk = null;
     this.syncUndoButtonUI();
     this.syncStageButtonUI();
+    this.syncPieceFocusUI();
     if (this.btnCoachAuto) {
       this.btnCoachAuto.innerHTML = '⚡ <span class="btn-lbl">' + i18n.t('btn_auto_solve') + '</span>';
       this.btnCoachAuto.classList.add('primary');
@@ -1024,6 +1276,7 @@ class App {
     this.lastPreviewedChunk = null;
     this.syncUndoButtonUI();
     this.syncStageButtonUI();
+    this.syncPieceFocusUI();
     if (this.btnCoachAuto) {
       this.btnCoachAuto.innerHTML = '⚡ <span class="btn-lbl">' + i18n.t('btn_auto_solve') + '</span>';
       this.btnCoachAuto.classList.add('primary');
@@ -1033,6 +1286,7 @@ class App {
     this.rubik3D.resetCube();
     this.updateAllViews();
     this.updateCoachUI();
+    clearAutoSession();
 
     this.statusBadge.innerHTML = '🟢 <span class="btn-lbl">' + i18n.t('status_solved') + '</span>';
     this.statusBadge.className = 'badge-tag';
@@ -1090,6 +1344,7 @@ class App {
     this.lastPreviewedChunk = null;
     this.syncUndoButtonUI();
     this.syncStageButtonUI();
+    this.syncPieceFocusUI();
     if (this.btnCoachAuto) {
       this.btnCoachAuto.innerHTML = '⚡ <span class="btn-lbl">' + i18n.t('btn_auto_solve') + '</span>';
       this.btnCoachAuto.classList.add('primary');
@@ -1125,22 +1380,116 @@ class App {
       }
     }
 
+    this.persistAutoSave();
     this.showToast(i18n.t('toast_custom_cube_loaded'));
   }
 
+  persistAutoSave() {
+    if (this.isScrambling) return;
+    saveAutoSession({
+      facelets: this.state.cube.asString(),
+      moveCount: this.moveCount,
+      elapsedMs: this.getCurrentElapsedMs(),
+      isScrambled: this.isScrambled,
+    });
+  }
+
+  restoreAutoSaveIfAny() {
+    const saved = loadAutoSession();
+    if (!saved || !saved.facelets) return;
+    const isSolvedState = saved.facelets === 'UUUUUUUUURRRRRRRRRFFFFFFFFFDDDDDDDDDLLLLLLLLLBBBBBBBBB';
+    if (isSolvedState && !saved.isScrambled && (saved.moveCount || 0) === 0) return;
+    this.loadSavedSnapshot(saved, true);
+  }
+
+  loadSavedSnapshot(slot, isAutoRestore = false) {
+    if (!slot || !slot.facelets) return;
+    this.stopTimer();
+    this.isAutoSolving = false;
+    this.isStageSolving = false;
+    this.isScrambling = false;
+    if (this.trainer) this.trainer.stop();
+
+    const res = this.state.loadFromString(slot.facelets);
+    if (!res || !res.valid) return;
+
+    this.moveCount = Math.max(0, Number(slot.moveCount) || 0);
+    if (this.moveCountEl) this.moveCountEl.textContent = String(this.moveCount);
+    this.setTimerDisplay(slot.elapsedMs || 0);
+
+    this.coachUndoStack = [];
+    this.lastCoachStage = 0;
+    this.currentCoachMoves = [];
+    this.currentCoachBaseMoves = [];
+    this.currentCoachSegments = [];
+    this.currentCoachStepOffset = 0;
+    this.activePreviewSnapshot = null;
+    this.lastPreviewedChunk = null;
+    this.syncUndoButtonUI();
+    this.syncStageButtonUI();
+
+    const solved = this.state.isSolved();
+    this.isScrambled = !solved;
+    if (this.btnCoachAuto) {
+      this.btnCoachAuto.innerHTML = '⚡ <span class="btn-lbl">' + i18n.t('btn_auto_solve') + '</span>';
+      this.btnCoachAuto.classList.add('primary');
+    }
+
+    if (!isAutoRestore && this.tabModeCoach) {
+      this.tabModeCoach.click();
+    }
+    if (this.rubik3D) {
+      this.rubik3D.animationSpeed = this.savedNormalSpeed || 300;
+      this.rubik3D.syncFromState();
+    }
+    this.updateAllViews();
+    this.updateCoachUI();
+    this.syncPieceFocusUI();
+
+    if (this.statusBadge) {
+      if (solved) {
+        this.statusBadge.innerHTML = '🟢 <span class="btn-lbl">' + i18n.t('status_solved') + '</span>';
+        this.statusBadge.className = 'badge-tag';
+      } else {
+        this.statusBadge.innerHTML = '⏳ <span class="btn-lbl">' + i18n.t('status_solving') + '</span>';
+        this.statusBadge.className = 'badge-tag badge-warning';
+      }
+    }
+
+    this.persistAutoSave();
+    if (isAutoRestore) {
+      this.showToast(i18n.t('save_toast_autosave_restored', { moves: this.moveCount }));
+    } else {
+      this.showToast(i18n.t('save_toast_loaded', { name: slot.name || 'Rubik Save' }));
+    }
+  }
+
+  getCurrentElapsedMs() {
+    if (this.timerRunning && this.timerStartTime != null) {
+      return Math.max(0, performance.now() - this.timerStartTime);
+    }
+    return this.timerElapsedMs || 0;
+  }
+
+  setTimerDisplay(ms) {
+    this.timerElapsedMs = Math.max(0, Math.round(ms || 0));
+    if (this.timerEl) {
+      this.timerEl.textContent = formatElapsedMs(this.timerElapsedMs);
+    }
+  }
+
   startTimer() {
+    if (this.timerRunning) return;
     this.timerRunning = true;
-    this.timerStartTime = performance.now();
+    this.timerStartTime = performance.now() - (this.timerElapsedMs || 0);
     this.timerInterval = setInterval(() => {
-      const elapsed = performance.now() - this.timerStartTime;
-      const min = Math.floor(elapsed / 60000);
-      const sec = Math.floor((elapsed % 60000) / 1000);
-      const ms = Math.floor((elapsed % 1000) / 10);
-      this.timerEl.textContent = `${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}.${String(ms).padStart(2, '0')}`;
+      this.timerElapsedMs = Math.max(0, performance.now() - this.timerStartTime);
+      this.timerEl.textContent = formatElapsedMs(this.timerElapsedMs);
     }, 45);
   }
 
   stopTimer() {
+    this.timerElapsedMs = this.getCurrentElapsedMs();
     this.timerRunning = false;
     if (this.timerInterval) {
       clearInterval(this.timerInterval);
@@ -1149,7 +1498,10 @@ class App {
   }
 
   resetTimerDisplay() {
-    this.timerEl.textContent = '00:00.00';
+    this.timerElapsedMs = 0;
+    if (this.timerEl) {
+      this.timerEl.textContent = '00:00.00';
+    }
   }
 
   populateFormulaList() {
@@ -1331,6 +1683,40 @@ class App {
     };
   }
 
+  escapeHtmlText(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  buildSwatchesHTML(swatchColors) {
+    if (!Array.isArray(swatchColors) || swatchColors.length < 2) return '';
+    const dots = swatchColors
+      .map((c) => `<span class="piece-swatch" style="background:${FACE_COLORS[c] || '#94a3b8'}"></span>`)
+      .join('');
+    return `<span class="piece-swatches">${dots}</span>`;
+  }
+
+  syncPieceFocusUI() {
+    const isFormulaMode = !!(this.tabModeFormula && this.tabModeFormula.classList.contains('active'));
+    const focusSpec = this.currentCoachAnalysis?.focus;
+    const enabled = !!(this.prefs?.pieceFocus && !isFormulaMode && !this.isScrambling && !this.isAutoSolving && !this.state.isSolved() && focusSpec);
+
+    if (!enabled) {
+      this.rubik3D?.setFocusTarget(null);
+      this.mandala?.setFocusStickers([], []);
+      this.dartboard?.setFocusStickers([], []);
+      return;
+    }
+
+    const visuals = resolveFocusVisuals(this.state, focusSpec);
+    this.rubik3D?.setFocusTarget(visuals);
+    this.mandala?.setFocusStickers(visuals.stickers, visuals.targetSlotStickers);
+    this.dartboard?.setFocusStickers(visuals.stickers, visuals.targetSlotStickers);
+  }
+
   syncThumbStepButtonUI() {
     const isFormulaMode = !!(this.tabModeFormula && this.tabModeFormula.classList.contains('active'));
     const ctx = isFormulaMode ? this.getActiveFormulaMoveContext() : this.getActiveCoachMoveContext();
@@ -1349,10 +1735,16 @@ class App {
         this.btnCoachStepInline.innerHTML = `▶ ${ctx.move} <span class="btn-lbl inline-step-ctx">· ${ctx.ctxText}</span>`;
         this.btnCoachStepInline.title = this.btnCoachStep ? this.btnCoachStep.title : ctx.move;
       }
+      const focusSpec = isFormulaMode ? null : this.currentCoachAnalysis?.focus;
+      const swatches = focusSpec ? this.buildSwatchesHTML(focusSpec.swatchColors) : '';
+      const hasTargetSlots = !!(this.prefs?.pieceFocus && focusSpec && (focusSpec.targetSlot || (focusSpec.targetSlots && focusSpec.targetSlots.length > 0)));
+      const focusLegend = hasTargetSlots
+        ? '<span class="focus-legend-pill"><span class="legend-src" aria-hidden="true">◆</span><span class="legend-arr">→</span><span class="legend-dst" aria-hidden="true">+</span></span>'
+        : '';
       if (this.thumbWhyChip) {
         if (ctx.reason) {
           this.thumbWhyChip.style.display = '';
-          this.thumbWhyChip.textContent = `💡 ${ctx.reason}`;
+          this.thumbWhyChip.innerHTML = `💡 ${focusLegend}${swatches}${this.escapeHtmlText(ctx.reason)}`;
           this.thumbWhyChip.setAttribute('data-ctx-kind', ctx.ctxKind);
         } else {
           this.thumbWhyChip.style.display = 'none';
@@ -1363,7 +1755,7 @@ class App {
         const keepingPreviewHint = !!(this.lastPreviewedChunk && topUndo && topUndo.type === 'stage-preview');
         if (this.coachHintText && ctx.reason && !keepingPreviewHint) {
           this.coachHintText.classList.remove('preview-done-hint');
-          this.coachHintText.textContent = `💡 ${ctx.reason}`;
+          this.coachHintText.innerHTML = `💡 ${focusLegend}${swatches}${this.escapeHtmlText(ctx.reason)}`;
           this.coachHintText.title = ctx.reason;
         }
       }
@@ -1527,6 +1919,7 @@ class App {
     this.renderCoachMovePills();
     this.syncUndoButtonUI();
     this.syncStageButtonUI();
+    this.syncPieceFocusUI();
   }
 
   toggleAutoSolve() {
@@ -1694,6 +2087,7 @@ class App {
       this.updateAllViews();
       this.updateCoachUI();
       this.syncUndoButtonUI();
+      this.persistAutoSave();
       this.showToast(i18n.t('toast_rewound_preview'));
       return;
     }

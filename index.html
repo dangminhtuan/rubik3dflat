@@ -128,6 +128,20 @@
               </div>
             </label>
             <label class="popover-option">
+              <input type="checkbox" id="chk-mirror-walls" checked>
+              <div class="option-info">
+                <span class="option-title" data-i18n="opt_mirror_walls_title">🧱 Tường gương 12 ô (1 Layer)</span>
+                <span class="option-desc" data-i18n="opt_mirror_walls_desc">Dựng 4 vách kính trong suốt (4×3 ô) quanh mỗi gương để thấy cả màu sườn</span>
+              </div>
+            </label>
+            <label class="popover-option">
+              <input type="checkbox" id="chk-piece-focus" checked>
+              <div class="option-info">
+                <span class="option-title" data-i18n="opt_piece_focus_title">✨ Làm nổi viên đang giải</span>
+                <span class="option-desc" data-i18n="opt_piece_focus_desc">Khoanh sáng viên mục tiêu (3D, gương & 2D) kèm khe đích để nhận diện ngay</span>
+              </div>
+            </label>
+            <label class="popover-option">
               <input type="checkbox" id="chk-labels" checked>
               <div class="option-info">
                 <span class="option-title" data-i18n="opt_labels_title">🏷️ Nhãn chữ nút bấm</span>
@@ -178,6 +192,14 @@
               </div>
             </label>
             <label class="popover-option">
+              <input type="checkbox" id="chk-dartboard-sync" checked>
+              <div class="option-info">
+                <span class="option-title" data-i18n="opt_dartboard_sync_title">🧭 Xoay Hướng Tâm theo 3D</span>
+                <span class="option-desc" data-i18n="opt_dartboard_sync_desc">Tự xoay bản đồ tròn khớp với mặt đang quay ra trước của khối 3D</span>
+                <span class="option-tip" data-i18n="opt_dartboard_sync_tip">💡 Mẹo nhanh: Bấm nút 🧭 trên thanh bản đồ để bật/tắt nhanh!</span>
+              </div>
+            </label>
+            <label class="popover-option">
               <input type="checkbox" id="chk-real-palette">
               <div class="option-info">
                 <span class="option-title" data-i18n="opt_real_palette_title">🎨 Bảng màu Rubik Đời thực (WCA)</span>
@@ -206,9 +228,47 @@
                 </div>
               </div>
             </div>
+            <!-- Điều chỉnh khoảng cách gương 3D -->
+            <div class="popover-speed-control popover-mirror-dist-control">
+              <div class="speed-control-header">
+                <div class="option-info">
+                  <span class="option-title" data-i18n="opt_mirror_dist_title">🪞 Khoảng cách gương</span>
+                  <span class="option-desc" data-i18n="opt_mirror_dist_desc">Đẩy gương ra xa hoặc kéo gần tâm để nhìn rõ mọi ô</span>
+                </div>
+                <span id="mirror-dist-badge" class="speed-value-badge">5.15</span>
+              </div>
+              <div class="speed-slider-container">
+                <input type="range" id="slider-mirror-dist" min="3.8" max="7.5" step="0.05" value="5.15" class="speed-range-slider">
+                <div class="speed-presets">
+                  <button type="button" class="speed-preset-btn mirror-dist-preset-btn" data-dist="4.2" data-i18n="mirror_dist_near">Gần</button>
+                  <button type="button" class="speed-preset-btn mirror-dist-preset-btn active" data-dist="5.15" data-i18n="mirror_dist_std">Chuẩn</button>
+                  <button type="button" class="speed-preset-btn mirror-dist-preset-btn" data-dist="6.2" data-i18n="mirror_dist_wide">Thoáng</button>
+                  <button type="button" class="speed-preset-btn mirror-dist-preset-btn" data-dist="7.0" data-i18n="mirror_dist_far">Rộng</button>
+                </div>
+              </div>
+              <span class="option-tip" data-i18n="opt_mirror_dist_tip">💡 Mẹo nhanh: Bấm nút 🪞+ / 🪞− ở góc phải khung 3D để chỉnh ngay khi đang xoay!</span>
+            </div>
+            <!-- Tỉ lệ chia cột 3D / 2D trên màn hình ngang -->
+            <div class="popover-speed-control popover-split-control desktop-only-control">
+              <div class="speed-control-header">
+                <div class="option-info">
+                  <span class="option-title" data-i18n="opt_split_title">📐 Tỉ lệ khung 3D / 2D</span>
+                  <span class="option-desc" data-i18n="opt_split_desc">Chỉnh độ rộng vùng 3D & 2D trên màn hình ngang</span>
+                </div>
+                <span id="split-ratio-badge" class="speed-value-badge">50/50</span>
+              </div>
+              <div class="speed-presets split-presets">
+                <button type="button" class="speed-preset-btn split-preset-btn" data-split="35">35/65</button>
+                <button type="button" class="speed-preset-btn split-preset-btn active" data-split="50">50/50</button>
+                <button type="button" class="speed-preset-btn split-preset-btn" data-split="65">65/35</button>
+                <button type="button" class="speed-preset-btn split-preset-btn" data-split="72">72/28</button>
+              </div>
+              <span class="option-tip" data-i18n="opt_split_tip">💡 Mẹo nhanh: Kéo vạch giữa 3D và 2D để chỉnh tự do, nháy đúp để về 50/50!</span>
+            </div>
           </div>
         </div>
       </div>
+      <button id="btn-save-slots" class="btn-header btn-save-slots" data-i18n-title="btn_save_slots_title" title="Sổ lưu thế cờ & Xuất/Nhập JSON">💾 <span class="btn-lbl" data-i18n="btn_save_slots">Lưu</span></button>
       <button id="btn-input-cube" class="btn-header btn-input-cube" data-i18n-title="btn_input_cube_title" title="Nhập trạng thái Rubik ngoài đời thực để tập giải">✏️ <span class="btn-lbl" data-i18n="btn_input_cube">Nhập</span></button>
       <button id="btn-scramble" class="btn-header btn-scramble" data-i18n-title="btn_scramble_title" title="Xáo trộn ngẫu nhiên Rubik">🔀 <span class="btn-lbl" data-i18n="btn_scramble">Xáo Trộn</span></button>
     </div>
@@ -223,11 +283,14 @@
         🪞 Gương động: <span style="color:#22c55e">B</span> | <span style="color:#e11d48">L</span> | <span style="color:#ffffff">D</span>
       </div>
 
-      <!-- Nút điều khiển Zoom nhanh & Ghim góc nhìn yêu thích -->
+      <!-- Nút điều khiển Zoom nhanh, Ghim góc nhìn & Khoảng cách gương -->
       <div class="zoom-controls">
         <button id="btn-zoom-in" class="btn-zoom" data-i18n-title="zoom_in_title" title="Phóng to (+)">+</button>
         <button id="btn-zoom-out" class="btn-zoom" data-i18n-title="zoom_out_title" title="Thu nhỏ (−)">−</button>
         <button id="btn-save-view" class="btn-zoom" data-i18n-title="save_view_title" title="Lưu góc nhìn & mức zoom hiện tại làm Reset View (Bấm lại để cập nhật | Chuột phải/giữ để về góc gốc)">📌</button>
+        <div class="zoom-divider"></div>
+        <button id="btn-mirror-far" class="btn-zoom btn-mirror-dist" data-i18n-title="mirror_far_title" title="Đẩy gương ra xa tâm (+)">🪞+</button>
+        <button id="btn-mirror-near" class="btn-zoom btn-mirror-dist" data-i18n-title="mirror_near_title" title="Kéo gương lại gần tâm (−)">🪞−</button>
       </div>
 
       <!-- Canvas 3D Three.js -->
@@ -283,6 +346,8 @@
       </div>
     </section>
 
+    <div id="layout-splitter" class="layout-splitter" role="separator" aria-orientation="vertical" data-i18n-title="splitter_title" title="Kéo trái/phải để chỉnh độ rộng 3D/2D (Nháy đúp để về 50/50)"></div>
+
     <!-- KHU VỰC 2: Bản Đồ 3 Vòng Tròn Giao Điểm & Thanh Học Công Thức -->
     <section class="right-panel">
       <!-- Bản đồ phẳng hóa 2D (Chuyển đổi giữa 3 Vòng Tròn và Hướng Tâm) -->
@@ -294,6 +359,7 @@
             <button id="tab-dual" class="tab-btn" data-i18n-title="tab_dual_title" title="Hiển thị song song cả 2 bản đồ 2D">⚖️ <span class="btn-lbl" data-i18n="tab_dual">SONG SONG</span></button>
             <button id="btn-swap-dual" class="tab-btn btn-swap-dual" style="display: none;" data-i18n-title="btn_swap_dual_title" title="Hoán đổi thứ tự 2 bản đồ (Swap)">⇅</button>
             <button id="btn-dartboard-anim" class="tab-btn btn-dartboard-anim" style="display: none;" data-i18n-title="btn_dartboard_anim_liquid_title" title="Hiệu ứng Hướng Tâm: Nước chảy (Bấm để đổi sang Xoay cổ điển)">💧</button>
+            <button id="btn-dartboard-sync" class="tab-btn btn-dartboard-sync" style="display: none;" data-i18n-title="btn_dartboard_sync_on_title" title="Đồng bộ xoay Hướng Tâm theo 3D: Bật">🧭</button>
           </div>
           <div class="section-header-actions">
             <button id="btn-reset-rubik-alt" class="btn-action btn-reset-special btn-reset-rubik-alt" data-i18n-title="reset_rubik_title" title="Khôi phục Rubik về nguyên bản 6 mặt">🧊 <span class="btn-lbl" data-i18n="reset_rubik">RESET RUBIK</span></button>
@@ -595,6 +661,49 @@
           </div>
           <button type="button" id="btn-apply-json" class="btn-action primary btn-apply-cube" disabled data-i18n="modal_json_apply">🚀 Nạp & Tập Giải Ngay</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Sổ Lưu Thế Cờ & Xuất/Nhập JSON -->
+  <div id="save-slots-modal" class="cube-modal-overlay" style="display: none;">
+    <div class="cube-modal-card save-slots-card" role="dialog" aria-modal="true" aria-labelledby="save-slots-modal-title">
+      <div class="cube-modal-header">
+        <h2 id="save-slots-modal-title" class="cube-modal-title" data-i18n="save_modal_title">💾 Sổ Thế Cờ & Sao Lưu JSON</h2>
+        <button id="btn-close-save-modal" class="cube-modal-close" title="Đóng">✕</button>
+      </div>
+
+      <div class="save-current-box">
+        <div class="save-input-row">
+          <input type="text" id="input-slot-name" class="save-text-input" data-i18n-placeholder="save_name_placeholder" placeholder="Tên thế cờ (VD: Góc kẹt đáy Chặng 2)...">
+          <button type="button" id="btn-save-current-slot" class="btn-action primary" data-i18n="save_btn_current">➕ Lưu hiện tại</button>
+        </div>
+        <input type="text" id="input-slot-note" class="save-text-input save-note-input" data-i18n-placeholder="save_note_placeholder" placeholder="Ghi chú học tập (tùy chọn): VD: Bốc lên tầng U bằng Sexy B...">
+        <div class="save-autosave-badge" data-i18n="save_autosave_badge">🔄 Tự lưu ván đang chơi: Bật (tự khôi phục khi mở lại)</div>
+      </div>
+
+      <div class="saved-slots-header">
+        <span data-i18n="save_list_heading">📚 Thế cờ đã lưu</span>
+        <span id="saved-slots-count" class="saved-slots-count">0</span>
+      </div>
+      <div id="saved-slots-list" class="saved-slots-list"></div>
+
+      <div id="slot-paste-area" class="slot-paste-area" style="display: none;">
+        <textarea id="textarea-import-slot-json" class="notation-textarea json-textarea" rows="3" data-i18n-placeholder="save_paste_placeholder" placeholder='Dán JSON đã xuất hoặc chuỗi 54 ký tự Rubik...'></textarea>
+        <div class="slot-paste-actions">
+          <button type="button" id="btn-confirm-paste-slot-json" class="btn-action primary" data-i18n="save_btn_confirm_paste">📥 Nạp JSON</button>
+        </div>
+      </div>
+
+      <div id="slot-import-msg" class="save-import-msg"></div>
+
+      <div class="cube-modal-footer save-modal-footer">
+        <div class="footer-left-actions">
+          <button type="button" id="btn-export-slots-json" class="btn-action" data-i18n="save_btn_export">⬇️ Xuất .json</button>
+          <button type="button" id="btn-import-slots-file" class="btn-action" data-i18n="save_btn_import_file">⬆️ Nhập file .json</button>
+          <input type="file" id="input-import-slots-file" accept=".json,application/json" style="display: none;">
+        </div>
+        <button type="button" id="btn-toggle-paste-slot-json" class="btn-action" data-i18n="save_btn_paste_json">📋 Dán JSON</button>
       </div>
     </div>
   </div>

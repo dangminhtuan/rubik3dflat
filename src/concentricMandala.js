@@ -359,7 +359,85 @@ export class ConcentricMandala {
     this.animGroup.setAttribute('id', 'anim-glide-group');
     this.svg.appendChild(this.animGroup);
 
+    // Nhóm làm nổi các chấm thuộc viên đang giải
+    this.focusGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    this.focusGroup.setAttribute('class', 'pointer-events-none focus-svg-group');
+    this.svg.appendChild(this.focusGroup);
+    this.setFocusStickers(this._focusStickers || [], this._focusTargetStickers || []);
+
     this.currentAnim = null;
+  }
+
+  /** Làm nổi các chấm thuộc viên mục tiêu (vàng) & khe đích (xanh ngọc nét đứt) trên bản đồ 3 Vòng Tròn */
+  setFocusStickers(stickers, targetStickers = []) {
+    this._focusStickers = Array.isArray(stickers) ? stickers : [];
+    this._focusTargetStickers = Array.isArray(targetStickers) ? targetStickers : [];
+    if (!this.focusGroup) return;
+    this.focusGroup.innerHTML = '';
+    if (!this.dotElements || (this._focusStickers.length === 0 && this._focusTargetStickers.length === 0)) return;
+
+    for (const { face, idx, color, phase } of this._focusTargetStickers) {
+      const dot = this.dotElements[face]?.[idx];
+      if (!dot) continue;
+      const cx = dot.getAttribute('cx');
+      const cy = dot.getAttribute('cy');
+      if (cx == null || cy == null) continue;
+
+      const strokeColor = color || '#34d399';
+      const delayStr = phase ? `-${(phase * 0.18).toFixed(2)}s` : '';
+      const ring = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      ring.setAttribute('cx', cx);
+      ring.setAttribute('cy', cy);
+      ring.setAttribute('r', '12.5');
+      ring.setAttribute('fill', strokeColor);
+      ring.setAttribute('fill-opacity', '0.22');
+      ring.setAttribute('stroke', strokeColor);
+      ring.setAttribute('stroke-width', '2.2');
+      ring.setAttribute('stroke-dasharray', '4 2.5');
+      ring.setAttribute('class', 'focus-cell-outline focus-target-outline');
+      if (delayStr) ring.style.animationDelay = delayStr;
+      this.focusGroup.appendChild(ring);
+
+      const ncx = parseFloat(cx);
+      const ncy = parseFloat(cy);
+      if (Number.isFinite(ncx) && Number.isFinite(ncy)) {
+        const pill = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        pill.setAttribute('cx', ncx.toFixed(1));
+        pill.setAttribute('cy', ncy.toFixed(1));
+        pill.setAttribute('r', '5.2');
+        pill.setAttribute('fill', 'rgba(7, 11, 20, 0.55)');
+        this.focusGroup.appendChild(pill);
+
+        const plus = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        plus.setAttribute('d', `M ${(ncx - 3.6).toFixed(1)} ${ncy.toFixed(1)} H ${(ncx + 3.6).toFixed(1)} M ${ncx.toFixed(1)} ${(ncy - 3.6).toFixed(1)} V ${(ncy + 3.6).toFixed(1)}`);
+        plus.setAttribute('fill', 'none');
+        plus.setAttribute('stroke', strokeColor);
+        plus.setAttribute('stroke-width', '1.8');
+        plus.setAttribute('stroke-linecap', 'round');
+        plus.setAttribute('class', 'focus-cell-outline focus-target-outline');
+        if (delayStr) plus.style.animationDelay = delayStr;
+        this.focusGroup.appendChild(plus);
+      }
+    }
+
+    for (const { face, idx, color, phase } of this._focusStickers) {
+      const dot = this.dotElements[face]?.[idx];
+      if (!dot) continue;
+      const cx = dot.getAttribute('cx');
+      const cy = dot.getAttribute('cy');
+      if (cx == null || cy == null) continue;
+
+      const ring = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      ring.setAttribute('cx', cx);
+      ring.setAttribute('cy', cy);
+      ring.setAttribute('r', '11');
+      ring.setAttribute('fill', 'none');
+      ring.setAttribute('stroke', color || '#fef08a');
+      ring.setAttribute('stroke-width', '2.6');
+      ring.setAttribute('class', 'focus-cell-outline');
+      if (phase) ring.style.animationDelay = `-${(phase * 0.18).toFixed(2)}s`;
+      this.focusGroup.appendChild(ring);
+    }
   }
 
   // Cập nhật màu 54 điểm tròn đồng bộ thời gian thực với trạng thái Rubik

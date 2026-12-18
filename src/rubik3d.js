@@ -1,7 +1,17 @@
 // Dựng không gian 3D Three.js cho Rubik với 3 Tấm Gương Phản Chiếu Mặt Khuất (B, D, L)
 import * as THREE from 'three';
-import { FACE_COLORS } from './rubikState.js';
+import { FACE_COLORS, getColorPalette } from './rubikState.js';
 import { i18n } from './i18n.js';
+
+// Ánh xạ 4 bức tường (4x3 = 12 ô) dựng quanh 4 cạnh mỗi tấm gương, khớp 1-1 với các viên trên khối 3D
+const MIRROR_WALL_MAP = {
+  B: { top: [['U', 0], ['U', 1], ['U', 2]], bottom: [['D', 6], ['D', 7], ['D', 8]], right: [['R', 8], ['R', 5], ['R', 2]], left: [['L', 6], ['L', 3], ['L', 0]] },
+  F: { top: [['U', 8], ['U', 7], ['U', 6]], bottom: [['D', 2], ['D', 1], ['D', 0]], right: [['L', 8], ['L', 5], ['L', 2]], left: [['R', 6], ['R', 3], ['R', 0]] },
+  L: { top: [['U', 6], ['U', 3], ['U', 0]], bottom: [['D', 0], ['D', 3], ['D', 6]], right: [['B', 8], ['B', 5], ['B', 2]], left: [['F', 6], ['F', 3], ['F', 0]] },
+  R: { top: [['U', 2], ['U', 5], ['U', 8]], bottom: [['D', 8], ['D', 5], ['D', 2]], right: [['F', 8], ['F', 5], ['F', 2]], left: [['B', 6], ['B', 3], ['B', 0]] },
+  D: { top: [['B', 8], ['B', 7], ['B', 6]], bottom: [['F', 6], ['F', 7], ['F', 8]], right: [['R', 6], ['R', 7], ['R', 8]], left: [['L', 8], ['L', 7], ['L', 6]] },
+  U: { top: [['F', 0], ['F', 1], ['F', 2]], bottom: [['B', 2], ['B', 1], ['B', 0]], right: [['R', 2], ['R', 1], ['R', 0]], left: [['L', 0], ['L', 1], ['L', 2]] },
+};
 
 export class Rubik3D {
   constructor(canvasContainer, rubikState, onMoveComplete, onDirectClick, onMoveStart) {
@@ -16,6 +26,15 @@ export class Rubik3D {
     this.isAnimating = false;
     this.animationSpeed = 160; // ms mỗi lượt xoay
     this._syncVersion = 0;
+    this.showMirrorWalls = true;
+    this.mirrorDistance = 5.15;
+    this.onFrontFaceChange = null;
+    this._lastFrontQuadrant = 0;
+    this.showPieceFocus = true;
+    this.focusData = null;
+    this.focusMeshes = [];
+    this.focusTargetMeshes = [];
+    this.focusMirrorOverlays = [];
 
     this.customView = null;
     this.loadSavedView();
@@ -74,6 +93,12 @@ export class Rubik3D {
     const cubieSize = 0.94;
     const spacing = 1.0;
     const geometry = new THREE.BoxGeometry(cubieSize, cubieSize, cubieSize);
+    const cubieEdgeGeo = new THREE.EdgesGeometry(geometry);
+    const cubieEdgeMat = new THREE.LineBasicMaterial({
+      color: 0x050811,
+      transparent: true,
+      opacity: 0.9,
+    });
 
     // Màu đen cho phần lõi nhựa Rubik
     const blackMat = new THREE.MeshStandardMaterial({
@@ -108,6 +133,10 @@ export class Rubik3D {
           cubie.receiveShadow = true;
           cubie.userData = { initialCoord: { x, y, z } };
 
+          const cubieEdge = new THREE.LineSegments(cubieEdgeGeo, cubieEdgeMat);
+          cubieEdge.renderOrder = 1;
+          cubie.add(cubieEdge);
+
           this.cubeGroup.add(cubie);
           this.cubies.push(cubie);
         }
@@ -123,19 +152,47 @@ export class Rubik3D {
     });
   }
 
-  // TẠO 3 TẤM GƯƠNG SOi 3 MẶT KHUẤT PHÍA SAU (B, D, L)
+  getMirrorColor(faceCode, factor = 0.86) {
+    const baseHex = FACE_COLORS[faceCode] || faceCode;
+    if (getColorPalette() === 'real') {
+      if (faceCode === 'R') {
+        return new THREE.Color('#FF9F1C').multiplyScalar(Math.min(1.0, factor * 1.06));
+      }
+      if (faceCode === 'L') {
+        return new THREE.Color('#B91C1C').multiplyScalar(factor * 0.94);
+      }
+      if (faceCode === 'U') {
+        return new THREE.Color('#FDE047').multiplyScalar(Math.min(1.0, factor * 1.02));
+      }
+    }
+    return new THREE.Color(baseHex).multiplyScalar(factor);
+  }
+
+  // TẠO 6 TẤM GƯƠNG ĐỘNG KÈM TƯỜNG TRONG SUỐT 12 Ô (1 LAYER)
   createMirrors() {
     this.mirrorTiles = { U: [], D: [], F: [], B: [], L: [], R: [] };
+    this.mirrorWallTiles = { U: [], D: [], F: [], B: [], L: [], R: [] };
+    this.mirrorWallGroups = { U: null, D: null, F: null, B: null, L: null, R: null };
     this.mirrorPanels = { U: null, D: null, F: null, B: null, L: null, R: null };
     this.mirrorBorders = {};
     this._lastActiveFaces = '';
     const mirrorGroup = new THREE.Group();
     this.scene.add(mirrorGroup);
 
-    // Kích thước tấm gương
+    // Kích thước tấm gương & 4 bức tường dựng đứng 12 ô
     const panelSize = 3.2;
     const tileSize = 0.9;
     const tileGap = 0.12;
+    const step = tileSize + tileGap;
+    const wallHeight = 0.56;
+    const wallOffset = 1.54;
+    const wallZ = 0.04 + wallHeight / 2;
+    const wallFillOpacity = 0.40;
+    const wallEdgeOpacity = 0.78;
+    const hWallGeo = new THREE.PlaneGeometry(tileSize, wallHeight);
+    const vWallGeo = new THREE.PlaneGeometry(wallHeight, tileSize);
+    const hWallEdgeGeo = new THREE.EdgesGeometry(hWallGeo);
+    const vWallEdgeGeo = new THREE.EdgesGeometry(vWallGeo);
 
     const createMirrorPanel = (title, pos, rot, faceKey, borderHex) => {
       const panel = new THREE.Group();
@@ -171,10 +228,13 @@ export class Rubik3D {
       for (let row = 0; row < 3; row++) {
         for (let col = 0; col < 3; col++) {
           const tileGeo = new THREE.PlaneGeometry(tileSize, tileSize);
+          const initTileColor = this.getMirrorColor(faceKey, 0.86);
           const tileMat = new THREE.MeshStandardMaterial({
-            color: new THREE.Color(FACE_COLORS[faceKey]),
-            roughness: 0.15,
-            metalness: 0.3,
+            color: initTileColor,
+            emissive: initTileColor,
+            emissiveIntensity: 0.12,
+            roughness: 0.26,
+            metalness: 0.04,
             side: THREE.DoubleSide,
             transparent: true,
             opacity: 1.0,
@@ -192,11 +252,68 @@ export class Rubik3D {
         }
       }
 
+      // 4 bức tường trong suốt (4x3 = 12 ô màu sườn) dựng vuông góc quanh 4 mép gương
+      const wallGroup = new THREE.Group();
+      wallGroup.visible = this.showMirrorWalls;
+      panel.add(wallGroup);
+      this.mirrorWallGroups[faceKey] = wallGroup;
+
+      const addWallPane = (adjFace, adjIdx, x, y, z, rotX, rotY, isVertical) => {
+        const initColor = this.getMirrorColor(adjFace, 0.90);
+        const paneMat = new THREE.MeshStandardMaterial({
+          color: initColor,
+          emissive: initColor,
+          emissiveIntensity: 0.16,
+          roughness: 0.15,
+          metalness: 0.1,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: wallFillOpacity,
+          depthWrite: false,
+        });
+        const pane = new THREE.Mesh(isVertical ? vWallGeo : hWallGeo, paneMat);
+        pane.position.set(x, y, z);
+        pane.rotation.set(rotX, rotY, 0);
+        pane.renderOrder = 2;
+        pane.userData = { isMirrorWall: true, baseOpacity: wallFillOpacity };
+
+        const edgeMat = new THREE.LineBasicMaterial({
+          color: this.getMirrorColor(adjFace, 0.96),
+          transparent: true,
+          opacity: wallEdgeOpacity,
+          depthWrite: false,
+        });
+        const edge = new THREE.LineSegments(isVertical ? vWallEdgeGeo : hWallEdgeGeo, edgeMat);
+        edge.renderOrder = 3;
+        edge.userData = { isMirrorWall: true, baseOpacity: wallEdgeOpacity };
+        pane.add(edge);
+
+        wallGroup.add(pane);
+        this.mirrorWallTiles[faceKey].push({ mesh: pane, edgeMat, adjFace, adjIdx });
+      };
+
+      const wallMap = MIRROR_WALL_MAP[faceKey];
+      if (wallMap) {
+        [-1, 0, 1].forEach((slot, i) => {
+          const [tf, ti] = wallMap.top[i];
+          addWallPane(tf, ti, slot * step, wallOffset, wallZ, Math.PI / 2, 0, false);
+
+          const [bf, bi] = wallMap.bottom[i];
+          addWallPane(bf, bi, slot * step, -wallOffset, wallZ, Math.PI / 2, 0, false);
+
+          const [rf, ri] = wallMap.right[i];
+          addWallPane(rf, ri, wallOffset, slot * step, wallZ, 0, Math.PI / 2, true);
+
+          const [lf, li] = wallMap.left[i];
+          addWallPane(lf, li, -wallOffset, slot * step, wallZ, 0, Math.PI / 2, true);
+        });
+      }
+
       mirrorGroup.add(panel);
       this.mirrorPanels[faceKey] = panel;
     };
 
-    const D = 4.8;
+    const D = this.mirrorDistance;
 
     // 1. Gương Mặt Sau (B - Xanh Lá): Phản chiếu mặt B khi nhìn từ phía trước
     createMirrorPanel(
@@ -262,6 +379,14 @@ export class Rubik3D {
     // Vector hướng từ tâm khối Rubik tới Camera
     const camDir = this.camera.position.clone().normalize();
 
+    if (Math.hypot(camDir.x, camDir.z) > 0.15) {
+      const q = ((Math.round(Math.atan2(camDir.x, camDir.z) / (Math.PI / 2)) % 4) + 4) % 4;
+      if (q !== this._lastFrontQuadrant) {
+        this._lastFrontQuadrant = q;
+        this.onFrontFaceChange?.(q * 90, ['F', 'R', 'B', 'L'][q]);
+      }
+    }
+
     // Vector pháp tuyến của 6 mặt khối Rubik
     const faceNormals = {
       U: new THREE.Vector3(0, 1, 0),
@@ -303,7 +428,8 @@ export class Rubik3D {
           panel._currentOpacity = targetOpacity;
           panel.traverse((child) => {
             if (child.material) {
-              child.material.opacity = targetOpacity;
+              const baseOpacity = child.userData?.baseOpacity ?? 1.0;
+              child.material.opacity = targetOpacity * baseOpacity;
             }
           });
         }
@@ -341,9 +467,309 @@ export class Rubik3D {
       if (!tiles || !faceState) continue;
 
       tiles.forEach((tile, idx) => {
-        const colorHex = FACE_COLORS[faceState[idx]];
-        tile.material.color.set(colorHex);
+        const mc = this.getMirrorColor(faceState[idx], 0.86);
+        tile.material.color.copy(mc);
+        tile.material.emissive.copy(mc);
       });
+
+      const wallTiles = this.mirrorWallTiles && this.mirrorWallTiles[faceKey];
+      if (wallTiles) {
+        wallTiles.forEach(({ mesh, edgeMat, adjFace, adjIdx }) => {
+          const adjState = this.state.faces[adjFace];
+          if (!adjState) return;
+          const adjCode = adjState[adjIdx] || adjFace;
+          const wc = this.getMirrorColor(adjCode, 0.90);
+          mesh.material.color.copy(wc);
+          mesh.material.emissive.copy(wc);
+          edgeMat.color.copy(this.getMirrorColor(adjCode, 0.96));
+        });
+      }
+    }
+  }
+
+  /** Bật/tắt 4 bức tường trong suốt 12 ô (1 layer) quanh các tấm gương */
+  setMirrorWallsVisible(visible) {
+    this.showMirrorWalls = !!visible;
+    if (!this.mirrorWallGroups) return;
+    for (const group of Object.values(this.mirrorWallGroups)) {
+      if (group) group.visible = this.showMirrorWalls;
+    }
+  }
+
+  /** Điều chỉnh khoảng cách 6 tấm gương so với tâm khối theo thời gian thực */
+  setMirrorDistance(dist) {
+    const d = Math.max(3.8, Math.min(7.5, Number(dist) || 5.15));
+    this.mirrorDistance = d;
+    if (this.mirrorPanels) {
+      if (this.mirrorPanels.B) this.mirrorPanels.B.position.set(0.2, 0.6, -d);
+      if (this.mirrorPanels.F) this.mirrorPanels.F.position.set(0.2, 0.6, d);
+      if (this.mirrorPanels.L) this.mirrorPanels.L.position.set(-d, 0.6, 0.2);
+      if (this.mirrorPanels.R) this.mirrorPanels.R.position.set(d, 0.6, 0.2);
+      if (this.mirrorPanels.D) this.mirrorPanels.D.position.set(0.2, -d, 0.2);
+      if (this.mirrorPanels.U) this.mirrorPanels.U.position.set(0.2, d, 0.2);
+    }
+    return d;
+  }
+
+  /** Góc xoay ngang (0, 90, 180, 270 độ) ứng với mặt đang quay ra trước camera */
+  getFrontViewAngle() {
+    return (this._lastFrontQuadrant || 0) * 90;
+  }
+
+  /** Xóa toàn bộ khung làm nổi viên mục tiêu (trên khối 3D, khe đích & gương) */
+  clearFocusVisuals() {
+    if (this.focusMeshes) {
+      this.focusMeshes.forEach((grp) => {
+        if (grp.parent) grp.parent.remove(grp);
+      });
+      this.focusMeshes = [];
+    }
+    if (this.focusTargetMeshes) {
+      this.focusTargetMeshes.forEach((slotGrp) => {
+        if (slotGrp.parent) slotGrp.parent.remove(slotGrp);
+      });
+      this.focusTargetMeshes = [];
+    }
+    if (this.focusMirrorOverlays) {
+      this.focusMirrorOverlays.forEach((ov) => {
+        if (ov.parent) ov.parent.remove(ov);
+      });
+      this.focusMirrorOverlays = [];
+    }
+  }
+
+  /** Dựng khung viền 12 thanh nổi 3D để vượt giới hạn lineWidth=1px của WebGL */
+  createThickBoxFrame(size, thickness, colorHex, opacity) {
+    const grp = new THREE.Group();
+    const mat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity,
+      depthWrite: false,
+    });
+    const h = size / 2;
+    const xGeo = new THREE.BoxGeometry(size + thickness, thickness, thickness);
+    const yGeo = new THREE.BoxGeometry(thickness, size + thickness, thickness);
+    const zGeo = new THREE.BoxGeometry(thickness, thickness, size + thickness);
+
+    for (const s1 of [-1, 1]) {
+      for (const s2 of [-1, 1]) {
+        const bx = new THREE.Mesh(xGeo, mat);
+        bx.position.set(0, s1 * h, s2 * h);
+        bx.renderOrder = 6;
+        grp.add(bx);
+
+        const by = new THREE.Mesh(yGeo, mat);
+        by.position.set(s1 * h, 0, s2 * h);
+        by.renderOrder = 6;
+        grp.add(by);
+
+        const bz = new THREE.Mesh(zGeo, mat);
+        bz.position.set(s1 * h, s2 * h, 0);
+        bz.renderOrder = 6;
+        grp.add(bz);
+      }
+    }
+    grp.userData.frameMat = mat;
+    return grp;
+  }
+
+  /** Dựng viền phẳng 4 cạnh bám sát bề mặt ô trên gương */
+  createFlatTileBorder(outerSize, thickness, colorHex, opacity, baseOpacity) {
+    const grp = new THREE.Group();
+    const mat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const offset = (outerSize - thickness) / 2;
+    const hGeo = new THREE.PlaneGeometry(outerSize, thickness);
+    const vGeo = new THREE.PlaneGeometry(thickness, Math.max(0.05, outerSize - thickness * 2));
+
+    for (const sign of [-1, 1]) {
+      const hBar = new THREE.Mesh(hGeo, mat);
+      hBar.position.set(0, sign * offset, 0);
+      hBar.renderOrder = 5;
+      hBar.userData = { isFocusOverlay: true, baseOpacity };
+      grp.add(hBar);
+
+      const vBar = new THREE.Mesh(vGeo, mat);
+      vBar.position.set(sign * offset, 0, 0);
+      vBar.renderOrder = 5;
+      vBar.userData = { isFocusOverlay: true, baseOpacity };
+      grp.add(vBar);
+    }
+    return grp;
+  }
+
+  /** Bật/tắt hiệu ứng làm nổi viên đang giải */
+  setPieceFocusVisible(visible) {
+    this.showPieceFocus = !!visible;
+    this.applyFocusVisuals();
+  }
+
+  /** Cập nhật viên mục tiêu & khe đích cần làm nổi từ Coach */
+  setFocusTarget(focusVisuals) {
+    this.focusData = focusVisuals || null;
+    this.applyFocusVisuals();
+  }
+
+  /** Dựng khung viền phát sáng bám trực tiếp lên các cubie mục tiêu (Vàng), khe đích (Xanh ngọc) & ô gương */
+  applyFocusVisuals() {
+    this.clearFocusVisuals();
+    if (!this.showPieceFocus || !this.focusData) return;
+
+    const coords = this.focusData.coords || [];
+    if (coords.length > 0 && this.cubies) {
+      const haloShellGeo = new THREE.BoxGeometry(1.01, 1.01, 1.01);
+
+      for (const target of coords) {
+        const cubie = this.cubies.find((c) => (
+          Math.round(c.position.x) === target.x &&
+          Math.round(c.position.y) === target.y &&
+          Math.round(c.position.z) === target.z
+        ));
+        if (!cubie) continue;
+
+        const colorHex = target.color || '#fef08a';
+        const grp = new THREE.Group();
+        grp.userData = { isFocusHalo: true, phase: target.phase || 0 };
+
+        const frame = this.createThickBoxFrame(1.03, 0.042, colorHex, 0.96);
+        const shellMat = new THREE.MeshBasicMaterial({
+          color: colorHex,
+          transparent: true,
+          opacity: 0.1,
+          depthWrite: false,
+        });
+        const shell = new THREE.Mesh(haloShellGeo, shellMat);
+        shell.renderOrder = 4;
+
+        grp.userData.frameMat = frame.userData.frameMat;
+        grp.userData.shellMat = shellMat;
+        grp.add(frame);
+        grp.add(shell);
+        cubie.add(grp);
+        this.focusMeshes.push(grp);
+      }
+    }
+
+    const targetCoords = (this.focusData.targetSlotCoords && this.focusData.targetSlotCoords.length > 0)
+      ? this.focusData.targetSlotCoords
+      : (this.focusData.targetSlotCoord ? [this.focusData.targetSlotCoord] : []);
+
+    if (targetCoords.length > 0) {
+      const slotEdgeGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.08, 1.08, 1.08));
+      const slotPadGeo = new THREE.BoxGeometry(0.98, 0.98, 0.98);
+
+      for (const tc of targetCoords) {
+        const colorHex = tc.color || '#34d399';
+        const slotGrp = new THREE.Group();
+        slotGrp.position.set(tc.x, tc.y, tc.z);
+
+        const padMat = new THREE.MeshBasicMaterial({
+          color: colorHex,
+          transparent: true,
+          opacity: 0.18,
+          depthWrite: false,
+        });
+        const padMesh = new THREE.Mesh(slotPadGeo, padMat);
+        padMesh.renderOrder = 4;
+
+        const wireMat = new THREE.LineDashedMaterial({
+          color: colorHex,
+          dashSize: 0.18,
+          gapSize: 0.11,
+          transparent: true,
+          opacity: 0.92,
+          depthWrite: false,
+        });
+        const slotWire = new THREE.LineSegments(slotEdgeGeo, wireMat);
+        slotWire.computeLineDistances();
+        slotWire.renderOrder = 5;
+
+        slotGrp.userData = { wireMat, padMat, phase: tc.phase || 0 };
+        slotGrp.add(padMesh);
+        slotGrp.add(slotWire);
+        this.scene.add(slotGrp);
+        this.focusTargetMeshes.push(slotGrp);
+      }
+    }
+
+    const stickers = this.focusData.stickers || [];
+    if (stickers.length > 0 && this.mirrorTiles) {
+      for (const sticker of stickers) {
+        const { face, idx, color, phase } = sticker;
+        const tile = this.mirrorTiles[face]?.[idx];
+        if (!tile) continue;
+        const panelOpacity = this.mirrorPanels?.[face]?._currentOpacity ?? 1.0;
+        const colorHex = color || '#fef08a';
+        const borderGrp = this.createFlatTileBorder(0.94, 0.062, colorHex, 0.96 * panelOpacity, 0.96);
+        borderGrp.position.set(0, 0, 0.02);
+        borderGrp.userData.phase = phase || 0;
+        tile.add(borderGrp);
+        this.focusMirrorOverlays.push(borderGrp);
+      }
+    }
+
+    const targetStickers = this.focusData.targetSlotStickers || [];
+    if (targetStickers.length > 0 && this.mirrorTiles) {
+      const dstPadGeo = new THREE.PlaneGeometry(0.84, 0.84);
+      const crossHGeo = new THREE.PlaneGeometry(0.36, 0.055);
+      const crossVGeo = new THREE.PlaneGeometry(0.055, 0.36);
+
+      for (const ts of targetStickers) {
+        const { face, idx, color, phase } = ts;
+        const tile = this.mirrorTiles[face]?.[idx];
+        if (!tile) continue;
+        const panelOpacity = this.mirrorPanels?.[face]?._currentOpacity ?? 1.0;
+        const colorHex = color || '#34d399';
+        const crossColor = new THREE.Color(colorHex).lerp(new THREE.Color(0xffffff), 0.45);
+
+        const dstGrp = new THREE.Group();
+        dstGrp.position.set(0, 0, 0.014);
+        dstGrp.userData.phase = phase || 0;
+
+        const padMat = new THREE.MeshBasicMaterial({
+          color: colorHex,
+          transparent: true,
+          opacity: 0.24 * panelOpacity,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        });
+        const padMesh = new THREE.Mesh(dstPadGeo, padMat);
+        padMesh.renderOrder = 3;
+        padMesh.userData = { isFocusOverlay: true, baseOpacity: 0.24 };
+        dstGrp.add(padMesh);
+
+        const borderGrp = this.createFlatTileBorder(0.90, 0.055, colorHex, 0.92 * panelOpacity, 0.92);
+        borderGrp.position.set(0, 0, 0.008);
+        dstGrp.add(borderGrp);
+
+        const crossMat = new THREE.MeshBasicMaterial({
+          color: crossColor,
+          transparent: true,
+          opacity: 0.95 * panelOpacity,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        });
+        const cH = new THREE.Mesh(crossHGeo, crossMat);
+        cH.position.set(0, 0, 0.012);
+        cH.renderOrder = 6;
+        cH.userData = { isFocusOverlay: true, baseOpacity: 0.95 };
+
+        const cV = new THREE.Mesh(crossVGeo, crossMat);
+        cV.position.set(0, 0, 0.012);
+        cV.renderOrder = 6;
+        cV.userData = { isFocusOverlay: true, baseOpacity: 0.95 };
+
+        dstGrp.add(cH);
+        dstGrp.add(cV);
+        tile.add(dstGrp);
+        this.focusMirrorOverlays.push(dstGrp);
+      }
     }
   }
 
@@ -507,12 +933,12 @@ export class Rubik3D {
       }
     });
 
-    // 2. Lăn chuột để phóng to / thu nhỏ (Giới hạn khoảng cách: 5.5 - 16.0)
+    // 2. Lăn chuột để phóng to / thu nhỏ (Giới hạn khoảng cách: 5.5 - 20.0)
     this.container.addEventListener('wheel', (e) => {
       e.preventDefault();
       const zoomSpeed = 0.006;
       const delta = e.deltaY * zoomSpeed;
-      this.spherical.radius = Math.max(5.5, Math.min(16.0, this.spherical.radius + delta));
+      this.spherical.radius = Math.max(5.5, Math.min(20.0, this.spherical.radius + delta));
       this.camera.position.setFromSpherical(this.spherical);
       this.camera.lookAt(0, 0, 0);
     }, { passive: false });
@@ -554,7 +980,7 @@ export class Rubik3D {
         );
         if (prevTouchDist > 0) {
           const delta = (prevTouchDist - dist) * 0.02;
-          this.spherical.radius = Math.max(5.5, Math.min(16.0, this.spherical.radius + delta));
+          this.spherical.radius = Math.max(5.5, Math.min(20.0, this.spherical.radius + delta));
           this.camera.position.setFromSpherical(this.spherical);
           this.camera.lookAt(0, 0, 0);
         }
@@ -580,7 +1006,7 @@ export class Rubik3D {
   // Hàm zoom theo nấc (+ / -)
   zoom(delta) {
     if (!this.spherical) return;
-    this.spherical.radius = Math.max(5.5, Math.min(16.0, this.spherical.radius + delta));
+    this.spherical.radius = Math.max(5.5, Math.min(20.0, this.spherical.radius + delta));
     this.camera.position.setFromSpherical(this.spherical);
     this.camera.lookAt(0, 0, 0);
   }
@@ -821,10 +1247,12 @@ export class Rubik3D {
 
   // Khôi phục lại khối nguyên bản
   resetCube() {
+    this.clearFocusVisuals();
     this.cubeGroup.clear();
     this.cubies = [];
     this.createCube();
     this.updateMirrors();
+    this.applyFocusVisuals();
   }
 
   onResize() {
@@ -855,6 +1283,24 @@ export class Rubik3D {
   animate() {
     requestAnimationFrame(() => this.animate());
     if (this.visible !== false) {
+      if (this.showPieceFocus && (this.focusMeshes.length > 0 || this.focusTargetMeshes.length > 0 || this.focusMirrorOverlays.length > 0)) {
+        const now = performance.now() * 0.006;
+        for (const grp of this.focusMeshes) {
+          const wave = 0.5 + 0.5 * Math.sin(now - (grp.userData?.phase || 0));
+          grp.scale.setScalar(1.0 + 0.022 * wave);
+          if (grp.userData?.frameMat) grp.userData.frameMat.opacity = 0.72 + 0.28 * wave;
+          if (grp.userData?.shellMat) grp.userData.shellMat.opacity = 0.06 + 0.11 * wave;
+        }
+        for (const slotGrp of this.focusTargetMeshes) {
+          const wave = 0.5 + 0.5 * Math.sin(now - (slotGrp.userData?.phase || 0));
+          if (slotGrp.userData?.wireMat) slotGrp.userData.wireMat.opacity = 0.62 + 0.36 * wave;
+          if (slotGrp.userData?.padMat) slotGrp.userData.padMat.opacity = 0.10 + 0.16 * wave;
+        }
+        for (const ov of this.focusMirrorOverlays) {
+          const wave = 0.5 + 0.5 * Math.sin(now - (ov.userData?.phase || 0));
+          ov.scale.setScalar(1.0 + 0.03 * wave);
+        }
+      }
       this.updateDynamicMirrors();
       this.renderer.render(this.scene, this.camera);
     }
